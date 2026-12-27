@@ -1,6 +1,8 @@
 export interface Resident {
   id: string;
   name: string;
+  /** 사는 호실. 관리실에 있는 보안요원은 null. */
+  homeUnit: number | null;
 }
 
 /** 거주지 인원 관리. */

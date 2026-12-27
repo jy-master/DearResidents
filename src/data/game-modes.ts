@@ -7,7 +7,7 @@ export interface GameMode {
 }
 
 export const GAME_MODES: readonly GameMode[] = [
-  { id: 'story', name: '스토리 모드', implemented: false },
+  { id: 'story', name: '스토리 모드', implemented: true },
   { id: 'infinity', name: '인피니티 모드', implemented: false },
 ];
 
