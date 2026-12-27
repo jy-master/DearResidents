@@ -9,3 +9,7 @@ coverage/
 .DS_Store
 .vscode/
 .idea/
+
+# 로컬에 설치한 에이전트 도구
+.claude/
+skills-lock.json

@@ -3,3 +3,7 @@ coverage/
 package-lock.json
 public/assets/
 README.md
+art/
+src/data/main-menu-background.json
+.claude/
+src/data/building-art.json
