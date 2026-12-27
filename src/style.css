@@ -6,12 +6,13 @@ body {
   background: #000;
 }
 
-body {
-  display: grid;
-  place-items: center;
-}
-
 #game canvas {
   display: block;
   image-rendering: pixelated;
+}
+
+/* 두 손가락 확대·축소를 브라우저가 아니라 게임이 받는다. */
+html,
+#game canvas {
+  touch-action: none;
 }

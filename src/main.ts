@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BASE_HEIGHT, BASE_WIDTH, getDisplayScale } from './config/display';
+import { getDisplay, type Display } from './config/display';
 import { createGameConfig } from './config/game-config';
 
 const container = document.querySelector<HTMLElement>('#game');
@@ -7,14 +7,16 @@ if (!container) {
   throw new Error('#game 요소를 찾을 수 없습니다.');
 }
 
-const resizeContainer = (): void => {
-  const scale = getDisplayScale(window.innerWidth, window.innerHeight);
-  container.style.width = `${BASE_WIDTH * scale}px`;
-  container.style.height = `${BASE_HEIGHT * scale}px`;
-};
+const readDisplay = (): Display =>
+  getDisplay(window.innerWidth, window.innerHeight, window.devicePixelRatio);
 
-// Phaser가 부모 크기를 읽기 전에 맞춰야 하므로 게임 생성보다 먼저 등록한다.
-resizeContainer();
-window.addEventListener('resize', resizeContainer);
+const game = new Phaser.Game(createGameConfig(container, readDisplay()));
 
-new Phaser.Game(createGameConfig(container));
+window.addEventListener('resize', () => {
+  const { width, height, scale } = readDisplay();
+  // 크기가 바뀌었다는 알림을 받은 씬이 새 배율을 읽도록 값부터 바꿔 둔다.
+  game.scale.zoom = scale;
+  game.scale.resize(width, height);
+  // resize()는 배율이 1이면 캔버스의 표시 크기를 갱신하지 않아, 배율을 다시 정해 맞춘다.
+  game.scale.setZoom(scale);
+});

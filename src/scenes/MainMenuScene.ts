@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { BASE_HEIGHT, BASE_WIDTH } from '../config/display';
+import { getMenuPlacement, MENU_WIDTH } from '../config/display';
 import { GAME_MODES } from '../data/game-modes';
+import { addMainMenuBackground } from '../ui/MainMenuBackground';
+import { addMainMenuTitle } from '../ui/MainMenuTitle';
 import { MenuList } from '../ui/MenuList';
-import { addText } from '../ui/text';
-import { COLORS, TEXTURES } from '../ui/theme';
+import { onScreenResize } from '../ui/screen';
 import type { GameSceneData } from './GameScene';
 import { SCENE_KEYS } from './scene-keys';
 
@@ -13,14 +14,16 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.image(BASE_WIDTH / 2, BASE_HEIGHT, TEXTURES.building).setOrigin(0.5, 1);
+    this.cameras.main.setOrigin(0);
+    onScreenResize(this, () => this.placeMenu());
+    this.placeMenu();
+    addMainMenuBackground(this);
 
-    addText(this, BASE_WIDTH / 2, 40, '입주민 여러분께 알립니다', { size: 'title' });
-    addText(this, BASE_WIDTH / 2, 74, 'DearResidents', { color: COLORS.textMuted });
+    addMainMenuTitle(this);
 
     new MenuList(
       this,
-      BASE_WIDTH / 2,
+      MENU_WIDTH / 2,
       120,
       GAME_MODES.map((mode) => ({
         label: mode.implemented ? mode.name : `${mode.name} (미구현)`,
@@ -30,5 +33,10 @@ export class MainMenuScene extends Phaser.Scene {
         },
       })),
     );
+  }
+
+  private placeMenu(): void {
+    const { zoom, x, y } = getMenuPlacement(this.scale.width, this.scale.height);
+    this.cameras.main.setZoom(zoom).setScroll(-x / zoom, -y / zoom);
   }
 }

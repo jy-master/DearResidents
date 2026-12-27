@@ -4,21 +4,27 @@ import { GameScene } from '../scenes/GameScene';
 import { MainMenuScene } from '../scenes/MainMenuScene';
 import { PreloadScene } from '../scenes/PreloadScene';
 import { COLORS } from '../ui/theme';
-import { BASE_HEIGHT, BASE_WIDTH } from './display';
+import type { Display } from './display';
 
-export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
+export function createGameConfig(
+  parent: HTMLElement,
+  { width, height, scale }: Display,
+): Phaser.Types.Core.GameConfig {
   return {
     type: Phaser.AUTO,
     parent,
-    width: BASE_WIDTH,
-    height: BASE_HEIGHT,
     backgroundColor: COLORS.background,
     pixelArt: true,
     antialias: false,
     roundPixels: true,
+    // 두 손가락 확대·축소에 터치 포인터가 둘 필요하다.
+    input: { activePointers: 2 },
     scale: {
-      // 부모 요소가 항상 기준 해상도의 정수 배이므로(main.ts) FIT 결과도 정수 배율이 된다.
-      mode: Phaser.Scale.FIT,
+      // 크기와 배율은 창에 맞춰 직접 정한다(display.ts, main.ts).
+      mode: Phaser.Scale.NONE,
+      width,
+      height,
+      zoom: scale,
     },
     scene: [BootScene, PreloadScene, MainMenuScene, GameScene],
   };

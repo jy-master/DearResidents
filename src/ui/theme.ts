@@ -1,7 +1,10 @@
 export const COLORS = {
   background: 0x14161f,
   panel: 0x2a2e3f,
-  window: 0x3a3f55,
+  /** 건물 화면의 문패와 HUD가 함께 쓰는 바탕과 테두리. */
+  plate: 0x141b29,
+  plateEdge: 0x4a5670,
+  warning: 0xd2694f,
   accent: 0xf2c14e,
   text: 0xf4f1e8,
   textMuted: 0x8d93ab,
@@ -17,8 +20,4 @@ export const FONTS = {
 export const FONT_SIZES = {
   body: 12,
   title: 24,
-} as const;
-
-export const TEXTURES = {
-  building: 'placeholder-building',
 } as const;
