@@ -34,5 +34,13 @@ jobs.push(() => gif('room-stairs-guard.gif', stairs, 8, 3));
 // 생활: 요리는 싱크대 앞, 먹기는 소파, 잠은 침대, 뒤지기는 옷장 앞
 const life = Array.from({ length: 24 }, (_, i) => inRoom(room('unit-a-1'), (a) => { const f = (k, slow = 1) => Math.floor(i / slow) % art.motions.person[k].frames; stand(a, `resident-3-sit-${f('sit', 2)}`, 88, 96); stand(a, `resident-1-cook-${f('cook')}`, 214, 92); stand(a, `resident-5-lie-${f('lie', 6)}`, 326, 86); stand(a, `resident-4-rummage-${f('rummage')}`, 356, 93); stand(a, `resident-6-water-${f('water')}`, 112, 102); }));
 jobs.push(() => gif('room-life.gif', life, 6, 3));
+// 엘리베이터: 문이 열리고, 타고, 문짝이 사람을 가리며 닫힌다. 이어서 내린다. 칸의 (22, 102)에서 (22, 84)까지 한 장에 2px
+const lift = (gate, person) => { const a = canvas(48, 120); put(a, gate < 0 ? 'elevator-lit' : `elevator-open-${gate}`, 0, 0); if (person) stand(a, person[0], 22, person[1]); if (gate >= 0 && person && person[1] < 86) put(a, `elevator-door-${gate}`, 0, 0); return a; };
+const ride = (/** @type {string} */ who) => [...[-1, -1, 0, 1, 2, 3].map((g) => lift(g, [`${who}-board-1`, 102])), ...Array.from({ length: 9 }, (_, i) => lift(3, [`${who}-board-${(i + 1) % 6}`, 100 - i * 2])), ...[3, 2, 1, 0].map((g) => lift(g, [`${who}-0`, 84])), ...[-1, -1, -1, -1].map((g) => lift(g)), ...[0, 1, 2, 3].map((g) => lift(g, [`${who}-0`, 84])), ...Array.from({ length: 9 }, (_, i) => lift(3, [`${who}-alight-${i % 6}`, 86 + i * 2])), ...[3, 2, 1, 0, -1, -1].map((g) => lift(g, [`${who}-0`, 102]))];
+const rides = ['guard', 'resident-1', 'resident-3', 'resident-5'].map(ride);
+jobs.push(() => gif('room-lift.gif', rides[0].map((_, i) => { const a = canvas(48 * rides.length, 120); rides.forEach((r, n) => { for (let y = 0; y < 120; y++) a.d.set(r[i].d.subarray(y * 192, (y + 1) * 192), (y * a.w + n * 48) * 4); }); return a; }), 8, 5));
+// 현관문: 반쯤, 활짝 열리고 들어온 뒤 닫힌다. 검은 액체 자국은 앞 그림보다 뒤, 사람보다 아래
+const visit = (n, l, ink) => Array.from({ length: 26 }, (_, i) => { const r = room(n, l), a = canvas(372, 120), gate = i < 3 || i > 20 ? -1 : i === 3 || i === 20 ? 0 : 1; put(a, r.back, 0, 0); if (gate >= 0) put(a, `${n}-door-${gate}-${l}`, 0, 0); put(a, ink[0], ink[1], 24); if (i > 6) { const y = Math.min(102, 82 + (i - 7) * 2); stand(a, i > 17 ? 'guard-0' : `guard-alight-${i % 6}`, n.startsWith('unit-a') ? 160 : 232, y); } put(a, r.front, 0, 0); return a; });
+jobs.push(() => gif('room-door-dark.gif', visit('unit-a-3', 'dark', ['trace-black-1', 30]), 8, 3), () => gif('room-door-lit.gif', visit('unit-b-1', 'lit', ['trace-black-2', 100]), 8, 3));
 await Promise.all(jobs.map((j) => j()));
 console.log(`${out}: ${fs.readdirSync(out).length}개`);

@@ -1,8 +1,8 @@
 // @ts-check
 // 인물의 동작. 뼈대(엉덩이, 무릎, 발목, 어깨, 팔꿈치, 손)를 자세로 정하고 people.js 의 옷차림을 입힌다.
 // 옆모습은 오른쪽을 보는 한 벌만 그린다. 좌표 (x, v)는 칸 맨 아래 가운데가 원점, v 는 위쪽이 +, 어른 키 54 기준이다.
-import { shapePoly, formBevel, formFlat, formRidged, WHITE, METAL, BLACK, CLOTH, RED, BLUE, GREEN, YELLOW, PINK, RUBBER, WOOD, PINE, BLOOD, mix } from './kit.js';
-import { PEOPLE, SKIN, HAIR, GREY, NAVY } from './people.js';
+import { shapePoly, formBevel, formFlat, formRidged, WHITE, METAL, BLACK, CLOTH, RED, BLUE, GREEN, YELLOW, PINK, RUBBER, WOOD, PINE, OOZE, mix } from './kit.js';
+import { PEOPLE, person, PERSON_W, SKIN, HAIR, GREY, NAVY } from './people.js';
 
 const LIVING = Object.keys(PEOPLE).filter((n) => !PEOPLE[n].dead), DEAD_ONES = Object.keys(PEOPLE).filter((n) => PEOPLE[n].dead);
 const rad = (/** @type {number} */ d) => (d * Math.PI) / 180;
@@ -36,7 +36,7 @@ const leg = (c, hip, foot, near) => {
   poly(f.pts, c.shoe, near ? 4 : 2, 1); const s = f.pts; c.p.line(...pair(c, s[0]), ...pair(c, s[1]), c.shoe[near ? 1 : 0], { z: c.z });
   if (near) edge(pts, ws, 0.7); limb(pts, ws, r, body, 2);
   const kx = c.X(knee[0]), ky = c.Y(knee[1]); if (near) { c.px(kx - 2, ky + 1, 3, 1, r[2]); c.px(kx + 1, ky - 1, 1, 2, r[Math.min(7, body + 1)]); } // 무릎 주름
-  if (who.dead && near) { c.px(kx, ky, 2, 2, c.skin[4]); c.px(kx, ky + 2, 1, 2, BLOOD[2]); }
+  if (who.dead && near) { c.px(kx, ky, 2, 2, c.skin[4]); c.px(kx, ky + 2, 1, 2, OOZE[2]); }
 };
 const pair = (c, q) => { const [x, y] = c.at(q); return [Math.round(x), Math.round(y) - 1]; };
 /** 팔. s: 어깨 각도(아래가 0, 앞이 +), e: 팔꿈치 굽힘. 또는 hand: 손이 닿을 자리 */
@@ -55,7 +55,7 @@ const headSide = (c, hx, ht, { down = 0, blink = false, swing = 0 } = {}) => {
   const { p, who, z, skin, hair, px } = c, style = who.style ?? 'short', dead = who.dead, big = Math.max(c.k, 0.94), hh = Math.round(10 * big), s = shapePoly([hx - 3, ht, hx + 2, ht, hx + 4, ht + 2, hx + 4.2, ht + 6, hx + 3.4, ht + hh - 1, hx + 1.5, ht + hh, hx - 1.5, ht + hh, hx - 4, ht + hh - 4, hx - 4.4, ht + 3]);
   p.shape(s, skin, 5, { z, form: formBevel(s, { width: 1 }) }); const e = ht + 4 + down;
   px(hx + 4, e + 1, 1, 2, skin[5]); px(hx + 3, e + 3, 1, 1, skin[4]); // 코
-  if (dead) { px(hx + 1, e, 2, 1, BLACK[1]); px(hx + 2, e, 1, 1, 0xdcd8a0); px(hx + 1, e + 4, 3, 1, BLOOD[0]); px(hx + 2, e + 5, 2, 1, BLOOD[2]); px(hx - 1, e + 2, 1, 2, skin[2]); }
+  if (dead) { px(hx + 1, e, 2, 1, BLACK[1]); px(hx + 2, e, 1, 1, 0xdcd8a0); px(hx + 1, e + 4, 3, 1, OOZE[0]); px(hx + 2, e + 5, 2, 1, OOZE[2]); px(hx - 1, e + 2, 1, 2, skin[2]); }
   else { px(hx + 2, e, blink ? 2 : 1, 1, blink ? skin[2] : BLACK[1]); if (!blink) px(hx + 3, e, 1, 1, WHITE[5]); px(hx + 1, e - 1, 3, 1, mix(hair[2], skin[3], 0.35)); px(hx + 2, e + 4, 2, 1, skin[2]); if (hair === GREY) px(hx + 1, e + 3, 1, 2, skin[3]); }
   if (style !== 'long' && style !== 'bob') { px(hx - 1, e, 2, 3, skin[4]); px(hx - 1, e + 1, 1, 1, skin[2]); } // 귀
   if (style === 'bald') { px(hx - 4, ht + 3, 3, 4, hair[4]); px(hx - 4, ht + 6, 2, 2, hair[3]); px(hx - 2, ht, 4, 1, skin[7]); }
@@ -86,20 +86,21 @@ const side = (c, pose) => {
   if (extra === 'pack') { row(1.6, 7, 17, 1, WOOD[2]); mark(-3, 7, 5, 1, WOOD[2]); }
   if (extra === 'granny') row(4, 0, 15, 1, GREEN[5]);
   if (extra === 'kid') { row(-1, 11, 12, 5, WHITE[6]); row(-2, 8, 8.5, 6, RED[4]); }
-  if (extra === 'tie') { row(3.6, 8, 15, 1, RED[3]); row(2.8, 14, 16, 2, WHITE[6]); }
+  if (extra === 'tie') { row(3.6, 8, 15, 1, BLUE[3]); row(2.8, 14, 16, 2, WHITE[6]); }
   if (extra === 'apron') c.poly([T(1.4, 13), T(5.2, 12.5), T(5.4, -7), T(1, -7)], CLOTH, 4, 1);
-  if (who.dead) for (let i = 0; i < 13; i++) { const q = T(-1 + p.rnd(i, 60) * 5, 4 + p.rnd(i, 61) * 11); px(X(q[0]), Y(q[1]), p.rnd(i, 62) > 0.5 ? 2 : 1, p.rnd(i, 63) > 0.6 ? 2 : 1, BLOOD[1 + (i % 3)]); }
+  if (who.dead) for (let i = 0; i < 13; i++) { const q = T(-1 + p.rnd(i, 60) * 5, 4 + p.rnd(i, 61) * 11); px(X(q[0]), Y(q[1]), p.rnd(i, 62) > 0.5 ? 2 : 1, p.rnd(i, 63) > 0.6 ? 2 : 1, OOZE[1 + (i % 3)]); }
   // 머리: 도트가 흔들리지 않게 정수 자리에 세운 채로 옮긴다
   const h = pose.head ?? {}, hp = T(1 + (h.x ?? 0), 26.9 + lift + (h.v ?? 0)); headSide(c, X(hp[0]), Y(hp[1]), h);
   pose.mid?.(c, T); const hand = arm(c, sN, pose.nearArm, true, pose.nearHold); pose.over?.(c, hand, T);
 };
 
 // ---- 뒷모습(뒤적이기, 요리). 팔은 몸 너머에 있어 먼저 그린다
-const back = (c, { arms, sway = 0, head = 0, dip = 0, front }) => {
+const back = (c, { arms, sway = 0, head = 0, dip = 0, lift = [0, 0], front }) => {
   const { who, p, px, X, Y, extra, wide, z, k } = c, top = who.top, tb = who.topBody ?? 4, L = who.legs, hv = 26 - dip, S = (v) => (sway * (v - 20)) / 24, sh = 43.5 - dip;
   front?.(c);
   for (const sgn of [-1, 1]) { const a = arms[sgn < 0 ? 0 : 1], s = [sgn * (5.2 + wide) + S(42), sh - 1.6], elbow = a.elbow ? [a.elbow[0] + S(36), a.elbow[1] - dip] : joint(s, a.hand, 8.8, 8.2, sgn); c.limb([elbow, a.hand], [4, 3.2], top, tb - 1, 1); c.limb([a.hand, [a.hand[0] + (a.out ?? 0), a.hand[1] + (a.hand[1] >= elbow[1] ? 2.4 : -2.4)]], [3.2, 3], c.skin, 5, 1); c.limb([s, elbow], [5 + wide * 0.6, 4.4], top, sgn < 0 ? tb : tb - 1, 1.5); }
-  for (const sgn of [-1, 1]) { const f = sgn * 4; c.poly([[f - 2.8, 0], [f + 2.8, 0], [f + 2.4, 3.6], [f - 2.4, 3.6]], c.shoe, 3, 1); px(X(f - 2.6), c.H - 1, Math.round(5 * k), 1, c.shoe[1]); c.limb([[sgn * 2.7 + S(26), hv], [sgn * 3.2 + S(13), 13.5 - dip * 0.5], [sgn * 3.6, 3]], [6 + wide, 5.4, 4.8 + (extra === 'granny' ? 1 : 0)], L, sgn < 0 ? 4 : 3, 2); px(X(sgn * 3.2) - 1, Y(13.6 - dip * 0.5), 3, 1, L[2]); }
+  for (const sgn of [-1, 1]) { const f = sgn * 4, r = lift[sgn < 0 ? 0 : 1]; c.poly([[f - 2.8, r], [f + 2.8, r], [f + 2.4, r + 3.6], [f - 2.4, r + 3.6]], c.shoe, 3, 1); px(X(f - 2.6), c.H - 1 - Math.round(r * k), Math.round(5 * k), 1, c.shoe[1]); if (r > 1) px(X(f - 2.4), c.H - 2 - Math.round(r * k), Math.round(4 * k), 2, c.shoe[2]); // 뒤로 들린 발바닥
+    c.limb([[sgn * 2.7 + S(26), hv], [sgn * 3.2 + S(13), 13.5 - dip * 0.5], [sgn * 3.6, 3 + r]], [6 + wide, 5.4, 4.8 + (extra === 'granny' ? 1 : 0)], L, sgn < 0 ? 4 : 3, 2); px(X(sgn * 3.2) - 1, Y(13.6 - dip * 0.5), 3, 1, L[2]); }
   c.limb([[S(44), sh - 1], [S(47), sh + 3]], [5, 4.6], c.skin, 3, 1);
   const w = wide, ramp = extra === 'granny' ? GREEN : top, body = extra === 'granny' ? 3 : tb; c.poly([[-3 + S(45), sh + 1.4], [3 + S(45), sh + 1.4], [6.4 + w + S(43), sh - 1], [6 + w + S(34), 33 - dip], [6 + w + S(25), 24.4 - dip], [-6 - w + S(25), 24.4 - dip], [-6 - w + S(34), 33 - dip], [-6.4 - w + S(43), sh - 1]], ramp, body, 2);
   const at = (x, v) => [X(x + S(v)), Y(v - dip)], m = (x, v, W, H, col) => { const [a, b] = at(x, v); px(a, b, W, H, col); }; m(0, 40, 1, Math.round(12 * k), ramp[body - 1]); m(-5.5, 25.4, Math.round(11 * k), 1, ramp[Math.max(0, body - 2)]); m(-4, 36, 3, 1, ramp[body - 1]); m(2, 34, 3, 1, ramp[body - 1]);
@@ -155,6 +156,10 @@ export const MOTIONS = {
   down: { size: [40, 64], frames: 8, fps: 8, draw: (c, f) => { const a = 15 * swing(f); side(c, { hip: [-0.6, 26.4 + [-0.4, -0.5, 0.6, 0.9][f % 4] + (1 - c.k) * 6], lean: 1, twist: swing(f) * 0.6, near: scaled(c, downFoot(f)), far: scaled(c, downFoot(f + 4)), nearArm: { s: 2 - a, e: 24 - a * 0.4 }, farArm: { s: 4 + a, e: 26 + a * 0.4 }, head: { down: 1, x: 0.8 } }); } },
   // 뒷모습: 서랍이나 수납장을 뒤진다
   rummage: { size: [40, 58], frames: 6, fps: 6, draw: (c, f) => { const L = [[-10.4, 34, -5, 30], [-11, 35.4, -4, 33], [-11.4, 37.4, -12.6, 31], [-10.6, 36, -6, 33], [-10, 34.6, -5, 32], [-9.8, 34, -4, 31]], R = L.map((_, i) => L[(i + 3) % 6]); const h = L[f], g = R[f]; back(c, { dip: [3, 4, 5, 3, 4, 5][f], sway: [-0.6, -1.4, -2, 0.6, 1.4, 2][f], head: [0, -1, -1, 0, 1, 1][f], arms: [{ elbow: [h[0], h[1]], hand: [h[2], h[3]] }, { elbow: [-g[0], g[1]], hand: [-g[2], g[3]] }] }); } },
+  // 엘리베이터 타기: 뒷모습으로 안쪽으로 걸어 들어간다
+  board: { size: [40, 64], frames: 6, fps: 8, draw: (c, f) => { const s = [1, 0.5, -0.5, -1, -0.5, 0.5][f]; back(c, { dip: [0.8, 0, 0.3, 0.8, 0, 0.3][f], sway: s * 0.8, lift: [[0, 0, 0, 1.6, 4.2, 2][f], [1.6, 4.2, 2, 0, 0, 0][f]], arms: [{ elbow: [-9, 35 + s * 0.8], hand: [-8.4, 27.6 + s * 2] }, { elbow: [9, 35 - s * 0.8], hand: [8.4, 27.6 - s * 2] }] }); } },
+  // 엘리베이터 내리기: 앞모습으로 걸어 나온다
+  alight: { size: [40, 64], frames: 6, fps: 8, draw: (c, f, name) => person(c.p, name, 0, c.cx - PERSON_W / 2, { base: c.H, lift: [[0, 0, 0, 1, 3, 1][f], [1, 3, 1, 0, 0, 0][f]], swing: [1, 2, 1, -1, -2, -1][f], bob: [0, 1, 0, 0, 1, 0][f] }) },
   // 뒷모습: 왼손으로 냄비를 잡고 오른손으로 젓는다
   cook: { size: [40, 58], frames: 6, fps: 6, draw: (c, f) => { const a = (f / 6) * Math.PI * 2, sx = 9.6 + Math.cos(a) * 1.3, sv = 34.4 + Math.sin(a) * 0.8; back(c, { sway: Math.cos(a) * 0.7, head: f === 4 ? 0 : 1, arms: [{ elbow: [-10.4, 34.6], hand: [-6, 30.6] }, { elbow: [11.4 + Math.cos(a) * 0.8, 37 + Math.sin(a) * 0.5], hand: [sx, sv], out: 0.4 }], front: () => { const x = c.X(4.6), y = c.Y(31); puff(c, [[10 + (f % 3), 38 + f * 1.5, 2, 5], [13 - (f % 2), 41 + ((f * 1.5 + 4) % 9), 2, 4], [11, 37 + ((f * 1.5 + 6) % 9), 1, 6]]); stick(c, [sx + 1, sv + 1], [9 - Math.cos(a), 30], WOOD, 1); c.px(x, y, 10, 5, METAL[3]); c.px(x, y, 10, 1, METAL[6]); c.px(x + 1, y + 1, 1, 4, METAL[5]); c.px(x + 8, y + 1, 2, 4, METAL[2]); c.px(x + 10, y + 1, 2, 1, BLACK[4]); } }); } },
   // 못질: 들어 올리고, 내려치고, 튕긴다

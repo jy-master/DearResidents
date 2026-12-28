@@ -31,7 +31,8 @@ export const RUBBER = r8(0x101114, 0x25272b, 0x404246, 0x66686a);
 export const TERRA = r8(0x3a1c14, 0x7c4028, 0xb06844, 0xdc9c70);
 export const RUST = r8(0x1c1412, 0x4a2c20, 0x7c4c30, 0xa87a50);
 export const GLASS = r8(0x141d2a, 0x2c3e50, 0x587080, 0xa2b8bc);
-export const BLOOD = [0x1c0808, 0x320c0c, 0x4a1212, 0x621a16];
+/** 감염을 일으키는 검은 액체. 끝 색은 젖은 윤기 */
+export const OOZE = [0x06080c, 0x0c1117, 0x182129, 0x3a4c54];
 
 /** 두 색을 섞는다: 무늬의 대비를 한 단계보다 약하게 줄 때 쓴다 */
 export const mix = (/** @type {number} */ a, /** @type {number} */ b, k = 0.5) => [16, 8, 0].reduce((v, n) => v | (Math.round(((a >> n) & 255) * (1 - k) + ((b >> n) & 255) * k) << n), 0);
@@ -39,7 +40,8 @@ export const mix = (/** @type {number} */ a, /** @type {number} */ b, k = 0.5) =
 /** 그림판 하나: 층과 난수 씨, 지금 빛 상태, 등(燈) 목록 */
 export class Pen {
   /** phase: 창밖이 아침(morning), 밤(night), 정전된 밤(blackout) 중 무엇인지. 실내의 빛은 시간대와 상관없이 같아 창 자리만 달라진다. @param {any} L @param {string} light lit | unlit | dark @param {number} seed */
-  constructor(L, light, seed) { this.L = L; this.light = light; this.phase = 'morning'; this.seed = seed; /** @type {any[]} */ this.lamps = []; this.backOnly = false; L.brush({ ztest: false }); }  // 깊이와 상관없이 나중에 칠한 것이 위에 온다
+  constructor(L, light, seed) { this.L = L; this.light = light; this.phase = 'morning'; this.seed = seed; /** @type {any[]} */ this.lamps = []; this.backOnly = false; this.ajar = 0; L.brush({ ztest: false }); }  // 깊이와 상관없이 나중에 칠한 것이 위에 온다
+  /** ajar: 현관문이 열린 정도. 0 닫힘, 1 반쯤, 2 활짝 */
   get morning() { return this.phase === 'morning'; }
   get on() { return this.light === 'lit'; }
   /** 사람 앞에 오는 앞줄 가구. 뒤만 그리는 렌더에서는 빼고, build.mjs 가 두 렌더의 차이로 앞 층을 떼어 낸다 */

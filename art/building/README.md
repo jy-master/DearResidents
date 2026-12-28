@@ -13,6 +13,7 @@
 | `main.js` | 조각 하나를 그리는 장면(`?piece=이름&light=상태`) |
 | `render.mjs` | 조각들을 PNG로 그린다(브라우저 불필요) |
 | `build.mjs` | 전부 그린 뒤 앞뒤를 나누고, 축소하고, 시트로 묶는다 |
+| `indexed.mjs` | 색을 255개 이하로 줄여 PNG로 저장한다. `art/prologue`도 함께 쓴다 |
 | `preview-motion.mjs` | 만든 시트로 프레임 모음과 GIF를 뽑는다(ffmpeg 필요) |
 | `DECISIONS.md` | 구도, 빛, 색 결정 |
 | `LAYERS.md` | 가구의 앞뒤 층, 바닥선, 그림 이름 명세 |

@@ -3,9 +3,9 @@
 // --reuse 는 이미 그린 중간 그림을 다시 쓴다. 시트만 다시 묶을 때 쓴다. --missing 은 없는 것만 그린다.
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LIN, enc, recolor, encodeIndexed } from './indexed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.join(here, '../..');
 const skill = path.resolve(process.env.DR_SKILL ?? path.join(repo, '.claude/skills/pixelcore'));
@@ -24,10 +24,13 @@ const layered = (/** @type {string} */ light) => (light === 'dark' ? UNITS : [..
 const WINDOWED = [...['lit', 'dark'].flatMap((l) => UNITS.map((n) => [n, l])), ...['lit', 'unlit'].flatMap((l) => [...PUBLIC, 'stairs', 'stairs-ground'].map((n) => [n, l]))];
 /** 정전된 밤에 쓰는 창: 호실은 dark, 공용부는 unlit */
 const DIMMED = WINDOWED.filter(([n, l]) => l === (UNITS.includes(n) ? 'dark' : 'unlit'));
+/** 엘리베이터 문 열림 네 장과, 현관문이 반쯤·활짝 열린 호실 */
+const LIFTS = [0, 1, 2, 3].map((n) => `elevator-open-${n}`), INKS = ['trace-black-1', 'trace-black-2'], DOORS = LIGHTS.flatMap((l) => UNITS.flatMap((n) => [1, 2].map((d) => [n, l, d])));
 const jobs = [
   ...PHASES.flatMap((p) => [`backdrop:${p}`, `ground:${p}`, `roof:${p}`, ...WALLS.map((w) => `${w}:${p}`)]),
   ...LIGHTS.flatMap((l) => layered(l).flatMap((n) => [`${n}:${l}`, `${n}:${l}:back`])), ...['lit', 'unlit'].flatMap((l) => CORE.map((n) => `${n}:${l}`)), ...FIGURES.map((n) => `${n}:lit`),
   ...MOTION_LIST.map(([n, k]) => `motion-${n}-${k}:lit`), ...WINDOWED.map(([n, l]) => `${n}:${l}${CORE.includes(n) ? '' : ':back'}:night`), ...DIMMED.map(([n, l]) => `${n}:${l}${CORE.includes(n) ? '' : ':back'}:blackout`),
+  ...LIFTS.flatMap((n) => [`${n}:lit`, `${n}:lit:back`]), ...INKS.map((n) => `${n}:lit`), ...DOORS.map(([n, l, d]) => `${n}:${l}:back:door${d}`),
 ];
 if (!process.argv.includes('--reuse')) { const r = spawnSync(process.execPath, [path.join(here, 'render.mjs'), work, cache, ...jobs.filter((j) => !process.argv.includes('--missing') || !fs.existsSync(path.join(cache, `${j.replaceAll(':', '--')}.albedo.png`)))], { stdio: 'inherit' }); if (r.status) process.exit(1); }
 
@@ -54,19 +57,24 @@ for (const p of PHASES) {
   const sky = { w: SCENE_W, h: WORLD_H, d: new Uint8Array(SCENE_W * WORLD_H * 4) }; over(sky, read(`backdrop--${p}`), 0, 0); over(sky, keyed(`ground--${p}`), 0, WORLD_H - GROUND_H - AIR);
   for (const s of [0, 1]) sheets[`backdrop-${p}-${s}`] = { [`backdrop-${p}-${s}`]: crop(sky, (s * SCENE_W) / 2, 0, SCENE_W / 2, WORLD_H) };
 }
-/** 밤 창: 아침 그림과 달라지는 자리만. 축소한 뒤에 비교해야 창틀 언저리까지 맞는다 @type {Map<Img, Img>} */
+/** 밤 창(과 아래의 열린 문): 아침의 닫힌 칸 그림과 달라지는 자리만. 축소한 뒤에 비교해야 창틀 언저리까지 맞는다 @type {Map<Img, Img>} */
 const morningOf = new Map(); sheets.windows = {};
 for (const [phase, list] of [['night', WINDOWED], ['blackout', DIMMED]]) for (const [n, l] of list) { const back = CORE.includes(n) ? '' : '--back', a = read(`${n}--${l}${back}--${phase}`); sheets.windows[`${n}-${phase}-${l}`] = a; morningOf.set(a, read(`${n}--${l}${back}`)); }
 sheets.people = {};
 for (const n of FIGURES) { const a = keyed(`${n}--lit`); if (n.startsWith('trace')) sheets.people[n] = a; else for (let f = 0; f < FRAMES; f++) sheets.people[`${n.replace('people-', '')}-${f}`] = crop(a, f * PERSON_W, 0, PERSON_W, PERSON_H); }
 
 /** 동작: 인물-동작-번호. 발(또는 몸)의 기준점은 언제나 칸 맨 아래 가운데. 옷 색이 255색 안에서 뭉개지지 않게 몇 사람씩 나눈다 */
-const crowd = (/** @type {string} */ n) => (/^zombie/.test(n) ? 'motion-zombies' : /^resident-[1-3]/.test(n) ? 'motion-residents-1' : /^resident/.test(n) ? 'motion-residents-2' : 'motion-guard');
-for (const [n, k] of MOTION_LIST) { const sheet = (sheets[crowd(n)] ??= {}); const a = keyed(`motion-${n}-${k}--lit`), { size: [w, h], frames } = motionOf(n, k); for (let f = 0; f < frames; f++) sheet[`${n}-${k}-${f}`] = crop(a, f * w, 0, w, h); }
+const crowd = (/** @type {string} */ n, /** @type {string} */ k) => (['board', 'alight'].includes(k) ? `motion-lift-${/^(guard|resident-[1-3])/.test(n) ? 1 : 2}` : /^zombie/.test(n) ? 'motion-zombies' : /^resident-[1-3]/.test(n) ? 'motion-residents-1' : /^resident/.test(n) ? 'motion-residents-2' : 'motion-guard');
+for (const [n, k] of MOTION_LIST) { const sheet = (sheets[crowd(n, k)] ??= {}); const a = keyed(`motion-${n}-${k}--lit`), { size: [w, h], frames } = motionOf(n, k); for (let f = 0; f < frames; f++) sheet[`${n}-${k}-${f}`] = crop(a, f * w, 0, w, h); }
+
+/** 엘리베이터: open 은 문짝까지 든 칸 전체, door 는 안에 선 사람을 가리는 문짝만. 검은 액체 자국은 trace 와 크기와 기준점이 같다 */
+sheets.lifts = Object.fromEntries([...LIFTS.map((n) => [n, read(`${n}--lit`)]), ...LIFTS.map((n) => [n.replace('open', 'door'), front(`${n}--lit`)])]);
+sheets.traces = Object.fromEntries(INKS.map((n) => [n, keyed(`${n}--lit`)]));
+/** 현관문 열림: 닫힌 칸 그림과 달라지는 자리만. 칸과 같은 자리에 얹는다 */
+sheets.doors = {};
+for (const [n, l, d] of DOORS) { const a = read(`${n}--${l}--back--door${d}`); sheets.doors[`${n}-door-${d - 1}-${l}`] = a; morningOf.set(a, read(`${n}--${l}--back`)); }
 
 // ---- 축소: 빛의 양으로 평균 내고, 작은 그림은 윤곽을 조금 되살린다
-const LIN = Float64Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-const enc = (/** @type {number} */ v) => { const c = Math.min(1, Math.max(0, v)); return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255); };
 const shrink = (a, k, sharp, centered = false) => {
   if (k === 1) return { ...a, d: a.d.slice() };
   if (a.w % k || a.h % k) { // 발끝(아래)을 맞춘다. 사람은 가운데도 맞추고, 가운데가 도트 사이에 오도록 너비를 짝수로 한다
@@ -80,29 +88,6 @@ const shrink = (a, k, sharp, centered = false) => {
 const changed = (a, b) => { for (let i = 0; i < a.d.length; i += 4) if (a.d[i] === b.d[i] && a.d[i + 1] === b.d[i + 1] && a.d[i + 2] === b.d[i + 2]) a.d.fill(0, i, i + 4); };
 const trim = (a) => { let [x0, y0, x1, y1] = [a.w, a.h, -1, -1]; for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if (a.d[(y * a.w + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return x1 < 0 ? { ...crop(a, 0, 0, 1, 1), x: 0, y: 0 } : { ...crop(a, x0, y0, x1 - x0 + 1, y1 - y0 + 1), x: x0, y: y0 }; };
 
-/** 색을 255개 이하로: OKLab 에서 k-평균. 무작위가 없어 언제나 같은 결과가 나온다 */
-const quantize = (/** @type {Uint8Array} */ d) => {
-  const count = new Map(); for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; count.set(c, (count.get(c) ?? 0) + 1); }
-  const lab = (c) => { const r = LIN[c >> 16], g = LIN[(c >> 8) & 255], b = LIN[c & 255], l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b); return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s]; };
-  const colors = [...count.keys()].sort((a, b) => a - b); if (colors.length <= 255) return new Map(colors.map((c) => [c, c]));
-  // 비슷한 색은 먼저 묶어 센다
-  const bins = new Map(); for (const c of colors) { const p = lab(c), key = p.map((v, i) => Math.round(v * [90, 130, 130][i])).join(), n = Math.sqrt(count.get(c)), b = bins.get(key) ?? { s: [0, 0, 0], n: 0 }; p.forEach((v, i) => { b.s[i] += v * n; }); b.n += n; bins.set(key, b); }
-  const pts = [...bins.values()].map((b) => ({ p: b.s.map((v) => v / b.n), n: b.n })), dist = (a, b) => (a[0] - b[0]) ** 2 + 1.6 * (a[1] - b[1]) ** 2 + 1.6 * (a[2] - b[2]) ** 2;
-  let boxes = [pts]; while (boxes.length < 255) { let best = -1, bs = 0, ax = 0; boxes.forEach((q, i) => { if (q.length < 2) return; for (let a = 0; a < 3; a++) { let n = 0, m = 0, v = 0; for (const t of q) { n += t.n; m += t.p[a] * t.n; } m /= n; for (const t of q) v += (t.p[a] - m) ** 2 * t.n; if (v > bs) { bs = v; best = i; ax = a; } } }); if (best < 0) break; const q = boxes[best]; let n = 0, m = 0; for (const t of q) { n += t.n; m += t.p[ax] * t.n; } m /= n; boxes.splice(best, 1, q.filter((t) => t.p[ax] <= m), q.filter((t) => t.p[ax] > m)); }
-  let cs = boxes.filter((q) => q.length).map((q) => { const s = [0, 0, 0]; let n = 0; for (const t of q) { n += t.n; t.p.forEach((v, i) => { s[i] += v * t.n; }); } return s.map((v) => v / n); });
-  const near = (p) => { let b = 0, bd = Infinity; for (let i = 0; i < cs.length; i++) { const v = dist(p, cs[i]); if (v < bd) { bd = v; b = i; } } return b; };
-  for (let r = 0; r < 8; r++) { const s = cs.map(() => [0, 0, 0, 0]); for (const t of pts) { const q = s[near(t.p)]; t.p.forEach((v, i) => { q[i] += v * t.n; }); q[3] += t.n; } cs = cs.map((c, i) => (s[i][3] ? s[i].slice(0, 3).map((v) => v / s[i][3]) : c)); }
-  const rgb = cs.map(([L, A, B]) => { const l = (L + 0.3963 * A + 0.2158 * B) ** 3, m = (L - 0.1056 * A - 0.0639 * B) ** 3, s = (L - 0.0895 * A - 1.2915 * B) ** 3; return (enc(4.0767 * l - 3.3077 * m + 0.231 * s) << 16) | (enc(-1.2684 * l + 2.6098 * m - 0.3413 * s) << 8) | enc(-0.0042 * l - 0.7034 * m + 1.7076 * s); });
-  return new Map(colors.map((c) => [c, rgb[near(lab(c))]]));
-};
-const encodeIndexed = ({ w, h, d }) => {
-  const index = new Map([[-1, 0]]), rows = Buffer.alloc((w + 1) * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, c = d[i + 3] ? (d[i] << 16) | (d[i + 1] << 8) | d[i + 2] : -1; if (!index.has(c)) { if (index.size === 256) throw new Error('색이 너무 많다'); index.set(c, index.size); } rows[y * (w + 1) + 1 + x] = index.get(c); }
-  const chunk = (type, body) => { const out = Buffer.alloc(body.length + 12); out.writeUInt32BE(body.length, 0); out.write(type, 4, 'latin1'); body.copy(out, 8); out.writeUInt32BE(zlib.crc32(out.subarray(4, body.length + 8)), body.length + 8); return out; };
-  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head.set([8, 3, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('PLTE', Buffer.from([...index.keys()].flatMap((c) => (c < 0 ? [0, 0, 0] : [c >> 16, (c >> 8) & 255, c & 255])))), chunk('tRNS', Buffer.from([0])), chunk('IDAT', zlib.deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
-};
-
 // ---- 배율마다 시트를 묶는다
 const MAX = 2048, out = path.join(repo, 'public/assets/images/building'); fs.mkdirSync(out, { recursive: true });
 for (const f of fs.readdirSync(out)) if (/-x\d\.png$/.test(f)) fs.rmSync(path.join(out, f)); // 이 스크립트가 만든 파일만 지운다
@@ -113,7 +98,7 @@ for (const [k, sharp] of [[1, 0], [2, 0.25], [3, 0.35]]) for (const [name, image
   const at = items.map((i) => { let r = rows.find((q) => q.h >= i.h && q.x + i.w <= width); if (!r) { r = { y: H, h: i.h, x: 0 }; rows.push(r); H += i.h; } const p = [r.x, r.y]; r.x += i.w; return p; });
   if (H > MAX) throw new Error(`${name}: 시트가 너무 높다 (${H})`);
   const sheet = { w: Math.max(...rows.map((r) => r.x)), h: H, d: new Uint8Array(0) }; sheet.d = new Uint8Array(sheet.w * H * 4); items.forEach((i, n) => over(sheet, i, at[n][0], at[n][1]));
-  const map = quantize(sheet.d); for (let i = 0; i < sheet.d.length; i += 4) if (sheet.d[i + 3]) { const c = map.get((sheet.d[i] << 16) | (sheet.d[i + 1] << 8) | sheet.d[i + 2]); sheet.d[i] = c >> 16; sheet.d[i + 1] = (c >> 8) & 255; sheet.d[i + 2] = c & 255; }
+  recolor(sheet.d);
   const png = encodeIndexed(sheet), back = decodePNG(png).data; for (let i = 0; i < sheet.d.length; i++) if (back[i] !== sheet.d[i]) throw new Error(`${name}: 저장한 PNG가 원본과 다르다`);
   const file = `${name}-x${k}.png`; fs.writeFileSync(path.join(out, file), png); total += png.length;
   // 그림 하나: [시트 x, y, 너비, 높이, 원래 칸에서의 x, y, 원래 너비, 높이]

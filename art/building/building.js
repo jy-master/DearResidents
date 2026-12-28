@@ -1,6 +1,6 @@
 // @ts-check
 // 건물 구조: 계단실, 엘리베이터, 관리실, 출입구, 옥상, 외벽, 하늘과 마당.
-import { outlook, BACK, FRONT, ROW, MID, WALK, FORE, CELL_W, CELL_H, SLAB, SIDE, CONC, PLASTER, WHITE, WOOD, DARKWOOD, PINE, METAL, BLACK, CLOTH, RED, BLUE, GREEN, YELLOW, PINK, RUBBER, TERRA, RUST, GLASS, BLOOD,
+import { outlook, BACK, FRONT, ROW, MID, WALK, FORE, CELL_W, CELL_H, SLAB, SIDE, CONC, PLASTER, WHITE, WOOD, DARKWOOD, PINE, METAL, BLACK, CLOTH, RED, BLUE, GREEN, YELLOW, PINK, RUBBER, TERRA, RUST, GLASS, OOZE,
   patternOf, formPlane, formRidged, formFlat, formRound, shapePoly, rampFrom, hash2, mix } from './kit.js';
 import { shell, floor, ceiling, pane, door, contact, carton, water, plant, chair, calendar, clock, fan } from './rooms.js';
 
@@ -54,15 +54,29 @@ export const stairs = (p, ground) => {
   for (const x of [0, W - SIDE]) p.box(x, 0, SIDE, CELL_H, CONC, 4, { bevel: 0, z: 0.38, pattern: patternOf('grain', { cell: 3 }) }); p.px(SIDE - 1, 0, 1, CELL_H, PLASTER[5]); p.px(W - SIDE, 0, 1, CELL_H, PLASTER[3]);
 };
 
-export const elevator = (p) => {
+/** 문이 옆으로 밀려난 거리(px). 열림 네 장. 닫을 때는 거꾸로 쓴다 */
+export const LIFT_GAPS = [3, 6, 9, 11];
+/** 승강기 안: 스테인리스 벽, 손잡이, 거울, 천장등. 문짝은 사람 앞에 오는 층(p.fore)이다 */
+const cabin = (p, y, gap) => {
+  p.px(10, y, 24, BACK - y, METAL[2]); for (const [x, d] of [[10, 1], [31, -1]]) for (let i = 0; i < 3; i++) p.px(d > 0 ? x + i : x + 2 - i, y + 2 + i, 1, BACK - y - 3 - i * 2, METAL[3 + i], { nx: d * 0.5 }); // 옆벽
+  p.box(13, y + 4, 18, 52, METAL, 4, { bevel: 0, pattern: patternOf('streaks', { cell: [22, 2], along: 'v', amount: 0.2 }) }); p.px(13, y + 4, 18, 1, METAL[2]); p.px(21, y + 5, 1, 51, METAL[3]); p.px(22, y + 5, 1, 51, METAL[5]);
+  p.box(15, y + 9, 14, 21, GLASS, 3, { bevel: 0 }); p.px(15, y + 9, 14, 1, METAL[7]); p.px(15, y + 30, 14, 1, METAL[2]); for (let i = 0; i < 9; i++) p.px(26 - i, y + 11 + i * 2, 2, 2, GLASS[5]); // 거울
+  p.px(13, y + 38, 18, 2, METAL[7]); p.px(13, y + 40, 18, 1, METAL[2]); for (const x of [15, 28]) p.px(x, y + 39, 1, 3, METAL[3]); // 손잡이
+  p.box(31, y + 26, 2, 12, BLACK, 3, { bevel: 0 }); for (let i = 0; i < 4; i++) p.px(31, y + 27 + i * 3, 1, 1, i === 1 ? 0xf0a040 : METAL[6], { emis: i === 1 ? 190 : 0 }); // 단추판
+  for (let j = 0; j < 6; j++) p.px(13 - Math.ceil(j / 2), y + 56 + j, 18 + Math.ceil(j / 2) * 2, 1, j ? CONC[3 + (j >> 1)] : CONC[1], { ny: -0.7 }); // 바닥
+  p.px(12, y + 1, 20, 2, 0xf4f8e8, { emis: 220 }); p.px(11, y + 3, 22, 1, METAL[6], { emis: 90 }); p.lamp(22, y + 12, 0xf4ecdc, 0.26, 34);
+  p.fore(() => { for (const s of [0, 1]) { const w = 12 - gap, x = s ? 34 - w : 10; p.box(x, y, w, BACK - y, METAL, 5, { bevel: 0, z: 0.4, pattern: patternOf('streaks', { cell: [22, 2], along: 'v', amount: 0.25 }) }); if (w > 4) p.px(s ? x + w - 3 : x + 2, y + 1, 1, BACK - y - 2, METAL[7]); p.px(s ? x : x + w - 1, y, 1, BACK - y, METAL[7]); if (w > 2) p.px(s ? x + 1 : x + w - 2, y, 1, BACK - y, BLACK[2]); p.px(x, BACK - 14, w, 1, METAL[3]); p.shade(x, y, w, 3, 0.55);
+    if (s && gap < 9) p.px(25 + gap, 33, Math.min(8, 34 - 25 - gap), 12, CLOTH[6]); } }); // 안내문은 오른쪽 문짝과 함께 밀려난다
+};
+export const elevator = (p, open = -1) => {
   const W = LIFT_W, y = 20, x0 = SIDE, w = W - SIDE * 2; common(p, x0, w); floor(p, x0, w, TERRAZZO, 4, 'tile'); streak(p, 34, 2, 9, 30); corner(p, x0, w);
   p.box(7, y - 4, 30, BACK - y + 4, METAL, 2, { z: 0.6 }); p.px(7, y - 4, 30, 1, METAL[5]);
-  for (const x of [10, 22]) { p.box(x, y, 12, BACK - y, METAL, 5, { z: 0.58, pattern: patternOf('streaks', { cell: [22, 2], along: 'v', amount: 0.25 }) }); p.px(x + 2, y + 1, 1, BACK - y - 2, METAL[7]); p.px(x + 9, y + 1, 1, BACK - y - 2, METAL[4]); }
+  if (open >= 0) cabin(p, y, LIFT_GAPS[open]); else { for (const x of [10, 22]) { p.box(x, y, 12, BACK - y, METAL, 5, { z: 0.58, pattern: patternOf('streaks', { cell: [22, 2], along: 'v', amount: 0.25 }) }); p.px(x + 2, y + 1, 1, BACK - y - 2, METAL[7]); p.px(x + 9, y + 1, 1, BACK - y - 2, METAL[4]); }
   p.px(21, y, 2, BACK - y, BLACK[1]); p.shade(10, y, 24, 3, 0.55); p.px(10, BACK - 14, 24, 1, METAL[3]);
-  for (let i = 0; i < 9; i++) p.line(12 + ((i * 7) % 19), 52 + ((i * 5) % 22), 15 + ((i * 7) % 19), 50 + ((i * 5) % 22), METAL[3]); // 긁힌 자국
+  for (let i = 0; i < 9; i++) p.line(12 + ((i * 7) % 19), 52 + ((i * 5) % 22), 15 + ((i * 7) % 19), 50 + ((i * 5) % 22), METAL[3]); } // 긁힌 자국
   p.box(12, 7, 20, 9, BLACK, 2, { z: 0.57 }); p.px(12, 7, 20, 1, METAL[5]); // 층 표시기. 숫자는 게임이 얹는다
   p.box(39, 46, 4, 11, METAL, 6, { z: 0.57 }); p.px(40, 48, 2, 2, 0xf0a040, { emis: p.on ? 190 : 0 }); p.px(40, 53, 2, 2, METAL[2]);
-  p.px(25, 33, 8, 12, CLOTH[6]); p.px(26, 35, 6, 1, RED[4]); for (let i = 0; i < 3; i++) p.px(26, 38 + i * 2, 5 - (i % 2), 1, CLOTH[2]); p.px(28, 33, 2, 1, YELLOW[5]); // 안내문
+  if (open < 0) { p.px(25, 33, 8, 12, CLOTH[6]); p.px(26, 35, 6, 1, RED[4]); for (let i = 0; i < 3; i++) p.px(26, 38 + i * 2, 5 - (i % 2), 1, CLOTH[2]); p.px(28, 33, 2, 1, YELLOW[5]); } // 안내문
   p.px(9, BACK + 1, 26, 2, METAL[3]); p.px(9, BACK + 1, 26, 1, BLACK[2]); ceiling(p, 22, 16, TUBE, 0.42, 84); shell(p, W);
 };
 
@@ -233,7 +247,7 @@ export const ground = (p, phase) => {
   // 가로등
   const lampAt = (x, dir) => { p.tube(x, y0 - 190, 6, 218, METAL, 3, { up: true, z: 0.42 }); p.box(x - 3, y0 + 14, 12, 14, METAL, 3, { z: 0.41 }); p.box(dir > 0 ? x : x - 40, y0 - 193, 46, 4, METAL, 4, { z: 0.41 }); const hx = dir > 0 ? x + 28 : x - 44; p.box(hx, y0 - 194, 24, 6, METAL, 5, { z: 0.4 }); p.px(hx + 2, y0 - 188, 20, 3, night ? 0xffe0a0 : morning ? CLOTH[6] : METAL[4], { emis: night ? 230 : morning ? 40 : 0 }); p.lamp(hx + 12, y0 - 176, 0xffc070, 0.8, 200, { always: night }); p.lamp(hx + 12, y0 + 8, 0xffc070, 0.34, 130, { always: night }); };
   lampAt(S + 150, -1); lampAt(R - 176, 1); lampAt(40, 1); lampAt(W - 60, -1);
-  for (let i = 0; i < 170; i++) for (const o of [0, 2, 3, 6, 7]) if (hash2(i >> 3, o, 9) > 0.35) { const X = S + 1290 + i, Y = Math.round(y0 + 52 + i * 0.2) + o; if (p.L.has(X, Y)) p.L.tint(X, Y, BLOOD[1 + (o % 2)]); } // 끌린 마른 핏자국
+  for (let i = 0; i < 170; i++) for (const o of [0, 2, 3, 6, 7]) if (hash2(i >> 3, o, 9) > 0.35) { const X = S + 1290 + i, Y = Math.round(y0 + 52 + i * 0.2) + o; if (p.L.has(X, Y)) p.L.tint(X, Y, OOZE[1 + (o % 2)]); } // 끌린 검은 액체 자국
   for (let k = 0; k < 88; k++) p.px(Math.floor(p.rnd(k, 50) * W), y0 + 52 + Math.floor(p.rnd(k, 51) * 76), 6, 2, CLOTH[4 + (k % 3)], { ny: -0.6 });
   for (const x of [S + 1150, S + 1290, S + 1420]) p.lamp(x, y0 + 14, 0xffd8a0, 0.36, 120, { always: night });
 };

@@ -16,7 +16,7 @@ export const PIECES = (/** @type {string} */ name, /** @type {string} */ light) 
   switch (kind) {
     case 'unit': return { size: [CELL_W, CELL_H], seed: 40 + Number(b), paint: (p) => paintUnit(p, /** @type {'a'} */ (a), b) };
     case 'stairs': return { size: [STAIRS_W, CELL_H], paint: (p) => stairs(p, a === 'ground') };
-    case 'elevator': return { size: [LIFT_W, CELL_H], paint: (p) => elevator(p) };
+    case 'elevator': return { size: [LIFT_W, CELL_H], paint: (p) => elevator(p, a === 'open' ? Number(b) : -1) };
     case 'office': return { size: [CELL_W, CELL_H], paint: (p) => office(p) };
     case 'entrance': return { size: [CELL_W, CELL_H], paint: (p) => entrance(p) };
     case 'wall': return { size: [OUTSIDE_W + WALL_W, CELL_H], key: true, env: out, seed: 3 + Number(a), paint: (p) => facade(p, Number(a)) };
@@ -27,7 +27,7 @@ export const PIECES = (/** @type {string} */ name, /** @type {string} */ light) 
       paint: (p) => { const who = b === undefined ? a : `${a}-${b}`; for (let f = 0; f < FRAMES; f++) person(p, who, f, f * PERSON_W); } };
     case 'motion': { // motion-인물-동작. 인물 이름에 - 가 들어간다
       const parts = name.split('-').slice(1), act = parts.pop(), who = parts.join('-'), m = motionOf(who, act); return { size: [m.size[0] * m.frames, m.size[1]], key: true, env: { ambient: { near: [0.6, 0.57, 0.53], far: [0.6, 0.57, 0.53] }, sun: { intensity: 0.4 } }, paint: (p) => motion(p, who, act) }; }
-    case 'trace': return { size: [TRACE_W, TRACE_H], key: true, env: { ambient: { near: [0.7, 0.66, 0.62], far: [0.7, 0.66, 0.62] } }, paint: (p) => trace(p, Number(a)) };
+    case 'trace': return { size: [TRACE_W, TRACE_H], key: true, env: { ambient: { near: [0.7, 0.66, 0.62], far: [0.7, 0.66, 0.62] } }, paint: (p) => trace(p, Number(a === 'black' ? b : a)) };
     default: throw new Error(`모르는 조각: ${name}`);
   }
 };
