@@ -35,6 +35,7 @@ export interface HudActions extends CardActions {
   onAdvancePhase: () => void;
   onZoom: (steps: number) => void;
   onExit: () => void;
+  canAdvancePhase: () => boolean;
 }
 
 /** 건물 위에 겹치는 최소한의 표시. 위쪽 띠와 아래쪽 한 줄에만 둔다. */
@@ -68,7 +69,7 @@ export class GameHud {
     life: BuildingLife,
     layout: BuildingLayout,
     private readonly modeName: string,
-    actions: HudActions,
+    private readonly actions: HudActions,
   ) {
     this.unitRects = new Map(
       layout.cells.flatMap(({ slot, rect }) => (slot.unit ? [[slot.unit.number, rect]] : [])),
@@ -142,26 +143,30 @@ export class GameHud {
   }
 
   refresh(target: Selection | null, team: ReadonlySet<Resident['id']>): void {
-    const { session } = this;
     this.refreshStatus();
-    this.phaseButton
-      .setLabel(
-        !session.canAdvancePhase
-          ? '탐색 중'
-          : session.phase === 'morning'
-            ? '밤으로 [N]'
-            : '다음 날로 [N]',
-      )
-      .setEnabled(session.canAdvancePhase);
+    this.phaseButton.setLabel(this.getPhaseLabel()).setEnabled(this.actions.canAdvancePhase());
     this.card.refresh(target, team);
+  }
+
+  private getPhaseLabel(): string {
+    const { day, phase, explorations, homecomings } = this.session;
+    if (explorations.length > 0) {
+      return '탐색 중';
+    }
+    if (homecomings.length > 0) {
+      return '돌아오는 중';
+    }
+    if (day === 0) {
+      return this.actions.canAdvancePhase() ? '1일차 아침 [N]' : '0일차 밤';
+    }
+    return phase === 'morning' ? '밤으로 [N]' : '다음 날로 [N]';
   }
 
   /** 카메라와 시간에 따라 매 프레임 달라지는 표시. */
   update(toScreenRect: (rect: Rect) => Rect): void {
-    const time =
-      this.session.phase === 'morning'
-        ? `남은 시간 ${formatMinutes(this.session.remainingMinutes)}`
-        : '';
+    const time = this.session.isExplorationTime
+      ? `남은 시간 ${formatMinutes(this.session.remainingMinutes)}`
+      : '';
     if (this.time.text !== time) {
       this.time.setText(time);
     }
@@ -192,7 +197,7 @@ export class GameHud {
 
   /** 위쪽 띠의 날짜와 설비 상태. 자리가 모자라면 모드 이름을 뺀다. */
   private refreshStatus(): void {
-    const { phase, day } = this.session;
+    const { phase, day, isExplorationTime } = this.session;
     const isMorning = phase === 'morning';
     this.day.setText(`${day}일차`);
     const x = EDGE + Math.ceil(this.day.width) + GAP;
@@ -200,9 +205,9 @@ export class GameHud {
       .setTexture(ensureIconTexture(this.scene, isMorning ? 'sun' : 'moon'))
       .setTint(isMorning ? COLORS.accent : 0xa9b8e0)
       .setX(x);
-    // 밤에는 남은 시간이 없어 한 줄만 보인다.
-    this.phaseIcon.setY(isMorning ? 9 : 17);
-    this.phase.setPosition(x + 16, isMorning ? 7 : 15);
+    // 탐색할 수 없는 밤에는 남은 시간이 없어 한 줄만 보인다.
+    this.phaseIcon.setY(isExplorationTime ? 9 : 17);
+    this.phase.setPosition(x + 16, isExplorationTime ? 7 : 15);
     this.time.setX(x);
 
     const utilitiesLeft = this.refreshUtilities();

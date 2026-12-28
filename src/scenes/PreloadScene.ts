@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { preloadBuildingArt } from '../ui/building/textures';
 import { preloadMainMenuBackground } from '../ui/MainMenuBackground';
+import { preloadProloguePictures } from '../ui/prologue-pictures';
 import { COLORS, FONTS } from '../ui/theme';
 import { SCENE_KEYS } from './scene-keys';
 
@@ -27,6 +28,7 @@ export class PreloadScene extends Phaser.Scene {
     this.load.font(FONTS.bold, 'assets/fonts/Galmuri11-Bold.woff2', 'woff2');
     preloadMainMenuBackground(this);
     preloadBuildingArt(this);
+    preloadProloguePictures(this);
   }
 
   create(): void {

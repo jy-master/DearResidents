@@ -62,15 +62,15 @@ interface UnitPieces extends CellPieces {
 
 /** 계단 벽의 층수나 엘리베이터 표시판의 숫자. */
 interface PaintedNumber {
-  image: Phaser.GameObjects.Image;
+  piece: Piece;
   pixelSize: number;
   isLift: boolean;
 }
 
 const FLOOR_NUMBER = { x: 48, y: 42, pixelSize: 4, color: 0x2c4a4a, isLift: false };
 const LIFT_NUMBER = { x: 21, y: 9, pixelSize: 1, color: 0xff6a4a, isLift: true };
-/** 엘리베이터가 서 있는 층. 어느 층 표시판에나 같은 숫자가 뜬다. 움직이는 규칙은 아직 없다. */
-const LIFT_CAR_FLOOR = 1;
+/** 처음에 엘리베이터가 서 있는 층. */
+const LIFT_START_FLOOR = 1;
 /** 전기가 끊긴 밤의 공용부와 사람에게 입히는 색. */
 const NIGHT_TINT = 0x66789c;
 /** 확인하지 않은 호실에 들어간 사람. 어두운 방에서도 어디를 뒤지는지 보이게 조금만 가라앉힌다. */
@@ -100,6 +100,7 @@ export class BuildingView {
     [];
   private readonly elevators: Piece[] = [];
   private readonly numbers: PaintedNumber[] = [];
+  private liftFloor = LIFT_START_FLOOR;
   private readonly publicCells: CellPieces[] = [];
   private readonly characters: CharacterLayer;
   private readonly selection: Piece;
@@ -111,7 +112,7 @@ export class BuildingView {
     private readonly scene: Phaser.Scene,
     private readonly session: GameSession,
     private readonly layout: BuildingLayout,
-    life: BuildingLife,
+    private readonly life: BuildingLife,
   ) {
     registerBuildingArt(scene);
     this.container = scene.add.container();
@@ -163,11 +164,11 @@ export class BuildingView {
         back: this.placeArt(coreArt(part, 'lit'), rect),
         nightWindow: this.placeArt(nightWindowArt(part, 'lit'), rect),
       });
-      this.placeNumber(index + 1, rect, FLOOR_NUMBER);
+      this.placeNumber(() => index + 1, rect, FLOOR_NUMBER);
     });
     layout.elevator.forEach((rect) => {
       this.elevators.push(this.placeArt(coreArt('elevator', 'lit'), rect));
-      this.placeNumber(LIFT_CAR_FLOOR, rect, LIFT_NUMBER);
+      this.placeNumber(() => this.liftFloor, rect, LIFT_NUMBER);
     });
     // 사람은 층과 칸을 오가므로 모든 칸의 뒤 그림 위, 앞 그림 아래에 한 겹으로 그린다.
     const people = scene.add.container();
@@ -207,6 +208,16 @@ export class BuildingView {
   /** 사람들의 움직임. visible은 카메라에 보이는 월드의 범위다. */
   update(seconds: number, visible: Rect): void {
     this.characters.update(seconds, visible);
+    this.updateLiftFloor();
+  }
+
+  /** 어느 층 표시판에나 엘리베이터가 지나는 층이 뜬다. 내린 뒤에는 그 층에 서 있다. */
+  private updateLiftFloor(): void {
+    const floor = this.life.elevatorFloor ?? this.liftFloor;
+    if (floor !== this.liftFloor) {
+      this.liftFloor = floor;
+      this.numbers.filter(({ isLift }) => isLift).forEach(({ piece }) => this.applyTexture(piece));
+    }
   }
 
   /** 그 자리에 보이는 사람이나 좀비. */
@@ -340,21 +351,23 @@ export class BuildingView {
 
   /** 그림 위에 얹는 숫자. */
   private placeNumber(
-    value: number,
+    getValue: () => number,
     rect: Rect,
     { x, y, pixelSize, color, isLift }: typeof FLOOR_NUMBER,
   ): void {
-    const { image } = this.addPiece({ x: rect.x + x, y: rect.y + y }, (scale) =>
-      ensureDigitsTexture(this.scene, value, Math.max(1, Math.floor(pixelSize / scale))),
+    const piece = this.addPiece({ x: rect.x + x, y: rect.y + y }, (scale) =>
+      ensureDigitsTexture(this.scene, getValue(), Math.max(1, Math.floor(pixelSize / scale))),
     );
-    image.setTint(color);
-    this.numbers.push({ image, pixelSize, isLift });
+    piece.image.setTint(color);
+    this.numbers.push({ piece, pixelSize, isLift });
   }
 
   /** 한 점이 화면 픽셀보다 작아지는 배율에서는 숫자를 숨긴다. 멈춘 엘리베이터는 표시판도 꺼진다. */
   private refreshNumbers(): void {
-    this.numbers.forEach(({ image, pixelSize, isLift }) =>
-      image.setVisible(pixelSize >= this.scale && (!isLift || this.session.utilities.elevator)),
+    this.numbers.forEach(({ piece, pixelSize, isLift }) =>
+      piece.image.setVisible(
+        pixelSize >= this.scale && (!isLift || this.session.utilities.elevator),
+      ),
     );
   }
 

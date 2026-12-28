@@ -20,7 +20,7 @@ const PORTRAIT_MARGIN = 6;
 const HEIGHT = PORTRAIT_BOX + PORTRAIT_MARGIN * 2;
 const LINE_HEIGHT = 16;
 /** 사람을 고르는 동안 글자가 바뀌어도 얼굴과 버튼이 움직이지 않게 잡아 두는 글자 자리. */
-const INFO_WIDTH = 132;
+const INFO_WIDTH = 168;
 const BUTTON_WIDTH = 84;
 
 const PUBLIC_NAMES: Record<Exclude<Target['kind'], 'unit'>, string> = {
@@ -57,6 +57,8 @@ const ACTIVITY_NAMES: Record<Exclude<Activity, 'going' | 'searching'>, string> =
 export interface CardActions {
   onToggleMember: (residentId: Resident['id']) => void;
   onExplore: () => void;
+  /** 규칙으로는 보낼 수 있어도 지금은 막아야 할 때 보여 줄 말. */
+  getExploreNotice: (unitNumber: number) => string | null;
 }
 
 /** 카드가 들어갈 자리. 아래쪽 버튼들 사이다. */
@@ -121,7 +123,7 @@ export class TargetCard {
 
   /** 시간이 흐르며 달라지는 표시. 다른 탐색이 도는 동안 시간이 모자라게 되면 버튼도 꺼진다. */
   update(): void {
-    if (this.canExplore !== null && this.canExplore !== (this.getBlock() === null)) {
+    if (this.canExplore !== null && this.canExplore !== (this.getBlockMessage() === null)) {
       this.refresh(this.target, this.team);
     }
     const label = this.live?.getLabel();
@@ -179,7 +181,7 @@ export class TargetCard {
         return size;
       }
       case 'unexplored':
-        return this.session.phase === 'morning'
+        return this.session.isExplorationTime
           ? this.addTeamPicker(`${title} 미확인`)
           : this.addInfo(`${title} 미확인`, BLOCK_MESSAGES['not-morning']!, COLORS.textMuted);
     }
@@ -190,15 +192,24 @@ export class TargetCard {
     if (view.status !== 'exploring') {
       return null;
     }
-    const { memberIds, remainingMinutes } = view.exploration;
-    return this.life.isTravelling(unitNumber)
-      ? `${memberIds.length}명 · 가는 중`
-      : `${memberIds.length}명 · ${formatMinutes(remainingMinutes)} 남음`;
+    const { members, travelMinutesLeft, remainingMinutes } = view.exploration;
+    return travelMinutesLeft > 0
+      ? `${members.length}명 · 도착까지 ${formatMinutes(travelMinutesLeft)}`
+      : `${members.length}명 · ${formatMinutes(remainingMinutes)} 남음`;
   }
 
-  private getBlock(): ExploreBlock | null {
+  /** 고른 사람을 보낼 수 있으면 null, 없으면 이유. */
+  private getBlockMessage(): string | null {
     const { target, team, session } = this;
-    return target?.unit ? session.getExploreBlock(target.unit.number, [...team]) : null;
+    if (!target?.unit) {
+      return null;
+    }
+    const { number } = target.unit;
+    const block = session.getExploreBlock(number, [...team]);
+    return (
+      this.actions.getExploreNotice(number) ??
+      (block && (BLOCK_MESSAGES[block] ?? '지금은 보낼 수 없습니다'))
+    );
   }
 
   /** 두 줄 글자만 있는 카드. 아랫줄이 없으면 한 줄을 가운데에 둔다. */
@@ -224,16 +235,14 @@ export class TargetCard {
     const portraitsWidth = columns * step - PORTRAIT_GAP;
     const height = HEIGHT + (rows - 1) * step;
 
-    const block = this.getBlock();
-    this.canExplore = block === null;
-    const message = block && BLOCK_MESSAGES[block];
-    const time = formatMinutes(this.session.getExplorationMinutes(Math.max(team.size, 1)));
+    const message = this.getBlockMessage();
+    this.canExplore = message === null;
     const top = (height - HEIGHT) / 2;
-    this.addText(PADDING, top + getLineY(0), title);
+    this.addText(PADDING, top + getLineY(0), `${title} · ${team.size}명`);
     this.addText(
       PADDING,
       top + getLineY(1),
-      message ?? `${team.size}명 · ${time}`,
+      message ?? this.getTimeLabel(),
       message ? COLORS.textMuted : COLORS.accent,
     );
     residents.forEach((resident, index) => {
@@ -252,9 +261,17 @@ export class TargetCard {
         BUTTON_WIDTH,
         '탐색 [E]',
         this.actions.onExplore,
-      ).setEnabled(block === null),
+      ).setEnabled(this.canExplore),
     );
     return { width: fixedWidth + portraitsWidth, height };
+  }
+
+  /** 가는 시간과 뒤지는 시간. */
+  private getTimeLabel(): string {
+    const { target, team, session } = this;
+    const travel = target?.unit ? session.getTravelMinutes(target.unit.number, [...team]) : 0;
+    const search = session.getExplorationMinutes(Math.max(team.size, 1));
+    return `이동 ${formatMinutes(travel)} + 탐색 ${formatMinutes(search)}`;
   }
 
   /** 누르면 탐색할 사람에 넣거나 뺀다. 나가 있는 사람은 고를 수 없다. */

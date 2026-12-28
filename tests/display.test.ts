@@ -73,6 +73,7 @@ describe('readDevStart', () => {
   it('날짜와 단계를 읽고, 없거나 잘못된 값이면 처음부터 시작한다', () => {
     expect(readDevStart('?day=15&phase=night')).toEqual({ day: 15, phase: 'night' });
     expect(readDevStart('?day=22')).toEqual({ day: 22, phase: 'morning' });
+    expect(readDevStart('?day=1')).toEqual({ day: 1, phase: 'morning' });
     expect(readDevStart('')).toBeNull();
     expect(readDevStart('?day=-3')).toBeNull();
     expect(readDevStart('?day=abc')).toBeNull();

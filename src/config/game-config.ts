@@ -3,6 +3,7 @@ import { BootScene } from '../scenes/BootScene';
 import { GameScene } from '../scenes/GameScene';
 import { MainMenuScene } from '../scenes/MainMenuScene';
 import { PreloadScene } from '../scenes/PreloadScene';
+import { PrologueScene } from '../scenes/PrologueScene';
 import { COLORS } from '../ui/theme';
 import type { Display } from './display';
 
@@ -26,6 +27,6 @@ export function createGameConfig(
       height,
       zoom: scale,
     },
-    scene: [BootScene, PreloadScene, MainMenuScene, GameScene],
+    scene: [BootScene, PreloadScene, MainMenuScene, PrologueScene, GameScene],
   };
 }

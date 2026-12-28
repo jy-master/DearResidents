@@ -14,6 +14,8 @@ import type { Point, Rect, Size } from './layout';
 const DRAG_THRESHOLD = 6;
 /** 키 이동 속도(게임 px/초). */
 const KEY_PAN_SPEED = 400;
+/** 안내하는 곳으로 화면을 옮길 때 1초에 다가가는 정도. */
+const GLIDE_RATE = 5;
 /** 휠과 트랙패드가 한 번에 여러 단계를 건너뛰지 않게 하는 간격. */
 const WHEEL_INTERVAL_MS = 180;
 /** 두 손가락 거리가 이만큼 변할 때마다 한 단계 확대·축소한다. */
@@ -36,6 +38,8 @@ export class BuildingCamera {
   private drag: { pointer: Phaser.Input.Pointer; x: number; y: number; moved: boolean } | null =
     null;
   private pinchDistance: number | null = null;
+  /** 스스로 옮겨 가는 중이면 가운데에 둘 곳. 플레이어가 화면을 움직이면 멈춘다. */
+  private glideTarget: Point | null = null;
   private lastWheelAt = -Infinity;
   private readonly keys: Record<PanKey, Phaser.Input.Keyboard.Key> | undefined;
 
@@ -113,6 +117,11 @@ export class BuildingCamera {
     this.zoomBy(steps, isVisible ? anchor : this.screenCenter);
   }
 
+  /** 그곳이 가운데에 오도록 화면을 부드럽게 옮긴다. */
+  glideTo({ x, y, width, height }: Rect): void {
+    this.glideTarget = { x: x + width / 2, y: y + height / 2 };
+  }
+
   /** 월드 좌표가 보이는 화면 좌표. */
   toScreen({ x, y }: Point): Point {
     const { scrollX, scrollY, zoom } = this.camera;
@@ -151,6 +160,7 @@ export class BuildingCamera {
   }
 
   update(deltaMs: number): void {
+    this.glide(deltaMs);
     if (!this.keys) {
       return;
     }
@@ -163,6 +173,31 @@ export class BuildingCamera {
     }
   }
 
+  private glide(deltaMs: number): void {
+    const { glideTarget: target, view } = this;
+    if (!target) {
+      return;
+    }
+    const { width, height } = this.screen;
+    const { x, y } = clampView(
+      {
+        x: target.x - width / view.zoom / 2,
+        y: target.y - height / view.zoom / 2,
+        zoom: view.zoom,
+      },
+      this.screen,
+      this.world,
+    );
+    const isNear = Math.hypot(x - view.x, y - view.y) * view.zoom < 1;
+    const ratio = isNear ? 1 : 1 - Math.exp((-GLIDE_RATE * deltaMs) / 1000);
+    this.apply({
+      x: view.x + (x - view.x) * ratio,
+      y: view.y + (y - view.y) * ratio,
+      zoom: view.zoom,
+    });
+    this.glideTarget = isNear ? null : target;
+  }
+
   private panBy(screenX: number, screenY: number): void {
     const { x, y, zoom } = this.view;
     this.apply({ x: x + screenX / zoom, y: y + screenY / zoom, zoom });
@@ -170,6 +205,7 @@ export class BuildingCamera {
 
   /** 사용자가 움직이거나 확대·축소한 결과. 이제 이 화면의 가운데가 보던 곳이 된다. */
   private apply(view: CameraView): void {
+    this.glideTarget = null;
     this.show(view);
     const { x, y, zoom } = this.view;
     this.focus = { x: x + this.screenCenter.x / zoom, y: y + this.screenCenter.y / zoom };
