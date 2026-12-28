@@ -1,6 +1,7 @@
 /*
  * 건물 안에서 걷는 길. 호실은 뒷벽의 현관문으로 드나들고, 문 뒤의 복도(보이지 않음)를 지나
- * 계단실 문으로 나와 계단을 오르내린다. 엘리베이터는 쓰지 않는다. 좌표는 건물 전체 기준 px다.
+ * 계단실 문으로 나와 엘리베이터를 타거나, 엘리베이터가 멈췄으면 계단을 오르내린다. 좌표는 건물 전체
+ * 기준 px다.
  */
 
 export interface Point {
@@ -28,6 +29,8 @@ export interface StairFloor {
   walkY: number;
   /** 복도로 나가는 문 앞. */
   door: Point;
+  /** 엘리베이터 문 앞. */
+  elevator: Point;
   /** 위로 가는 계단의 첫 단. */
   up: Point;
   /** 아래층에서 올라와 닿는 곳. */
@@ -49,9 +52,12 @@ export interface Location {
   isLanding?: boolean;
 }
 
-/** 한 번에 곧게 가는 길. passage는 문을 지나 복도로 사라졌다가 다른 문으로 나온다. */
+/**
+ * 한 번에 곧게 가는 길. passage는 문을 지나 복도로 사라졌다가 다른 문으로 나오고, elevator는
+ * 엘리베이터에 타서 다른 층에서 내린다.
+ */
 export interface Leg {
-  kind: 'walk' | 'up' | 'down' | 'passage';
+  kind: 'walk' | 'up' | 'down' | 'passage' | 'elevator';
   to: Point;
   /** 다 갔을 때 있는 곳. */
   at: Location;
@@ -145,6 +151,7 @@ export function planRoute(
   map: WalkMap,
   from: { point: Point; at: Location },
   to: { point: Point; room: Room },
+  hasElevator: boolean,
 ): Leg[] {
   const { room } = to;
   const inRoom: Location = { floor: room.floor, room };
@@ -179,11 +186,19 @@ export function planRoute(
   } else if (start) {
     // 계단실과 이어진 칸은 걷는 줄로 그대로 나간다.
     const stairs = map.stairs[start.floor - 1]!;
-    const exit = start.floor === room.floor ? stairs.door : stairs.up;
+    const isRide = hasElevator && start.floor !== room.floor;
+    const exit = start.floor === room.floor ? stairs.door : isRide ? stairs.elevator : stairs.up;
     add(...walkAlong(point, exit, start.walkY, { floor: start.floor, room: null }));
   }
 
-  add(...climb(map, at, room.floor));
+  if (hasElevator && !at.isLanding && at.floor !== room.floor) {
+    const { elevator, walkY } = map.stairs[at.floor - 1]!;
+    add(...walkAlong(point, elevator, walkY, at));
+    const arrival = map.stairs[room.floor - 1]!.elevator;
+    add({ kind: 'elevator', to: arrival, at: { floor: room.floor, room: null } });
+  } else {
+    add(...climb(map, at, room.floor));
+  }
 
   if (room.door) {
     const { door, walkY } = map.stairs[room.floor - 1]!;

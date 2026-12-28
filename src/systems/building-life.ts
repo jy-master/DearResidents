@@ -6,10 +6,10 @@ import {
   type HomeActivity,
 } from '../data/daily-life';
 import type { CharacterKind, Motion } from '../data/motions';
-import { Character, getRouteSeconds, type Facing } from './character';
+import { Character, type Facing } from './character';
 import type { DayPhase } from './day';
-import type { Exploration } from './exploration';
-import { planRoute, type Point, type Room, type RoomId, type WalkMap } from './routes';
+import type { Exploration, Homecoming } from './exploration';
+import { planRoute, type Leg, type Point, type Room, type RoomId, type WalkMap } from './routes';
 
 /** 지금 하는 일. going은 탐색할 호실로, returning은 자기 방으로 가는 중이다. */
 export type Activity = HomeActivity | 'wander' | 'going' | 'searching' | 'returning';
@@ -40,19 +40,21 @@ export interface Inhabitant {
   roomId: RoomId;
 }
 
-/** 탐색하러 오갈 때의 속도. 길이 멀면 더 빨리 감되 정한 배수를 넘지 않는다. */
-export interface TripRules {
-  /** 이 시간(실제 초) 안에 닿으려고 한다. */
-  targetSeconds: number;
-  minSpeed: number;
-  maxSpeed: number;
+/** 사람들의 움직임을 정하는 게임 상태. */
+export interface LifeState {
+  explorations: readonly Exploration[];
+  homecomings: readonly Homecoming[];
+  /** 깨어서 지내는 때인지, 자는 때인지. */
+  routine: DayPhase;
+  hasElevator: boolean;
 }
 
 export interface BuildingLifeOptions {
   map: WalkMap;
   getSpots: (roomId: RoomId) => RoomSpots;
   getPace: (look: string) => number;
-  tripRules: TripRules;
+  /** 오가는 사람이 있는 동안 실제 1초에 흐르는 게임 속 시간(분). 걸음을 이 시계에 맞춘다. */
+  travelMinutesPerSecond: number;
   /** 0 이상 1 미만. */
   random?: () => number;
 }
@@ -87,6 +89,8 @@ const MAX_STEP = 1;
 const ROOM_EDGE = 18;
 /** 대걸레가 옆방으로 나가지 않게 두는 거리(px). */
 const CLEANING_EDGE = 44;
+/** 탐색하는 호실 안에서 자리를 옮길 때의 빨리 감는 배수. */
+const SEARCH_SPEED = 1.5;
 
 /**
  * 건물 사람들의 움직임. 게임 상태를 읽어 탐색하러 보내고 돌아오게 하며, 할 일이 없으면
@@ -95,7 +99,8 @@ const CLEANING_EDGE = 44;
 export class BuildingLife {
   private readonly actors = new Map<string, Actor>();
   private readonly random: () => number;
-  private phase: DayPhase | null = null;
+  private routine: DayPhase | null = null;
+  private hasElevator = true;
 
   constructor(private readonly options: BuildingLifeOptions) {
     this.random = options.random ?? Math.random;
@@ -109,36 +114,41 @@ export class BuildingLife {
     return this.actors.get(id) ?? null;
   }
 
-  /** 탐색할 호실로 가고 있는 사람이 있는지. 호실을 주면 그 호실만 본다. */
-  isTravelling(unitNumber?: number): boolean {
-    return [...this.actors.values()].some(
-      ({ activity, tripUnit }) =>
-        activity === 'going' && (unitNumber === undefined || tripUnit === unitNumber),
-    );
+  /** 엘리베이터에 탄 사람이 있으면 지나는 층. */
+  get elevatorFloor(): number | null {
+    for (const { body } of this.actors.values()) {
+      if (body.elevatorFloor !== null) {
+        return body.elevatorFloor;
+      }
+    }
+    return null;
   }
 
   /** 게임 상태가 바뀌면 부른다. 새로 온 사람을 세우고, 탐색하러 보내거나 돌아오게 한다. */
   sync(
     inhabitants: readonly Inhabitant[],
-    explorations: readonly Exploration[],
-    phase: DayPhase,
+    { explorations, homecomings, routine, hasElevator }: LifeState,
   ): void {
     for (const inhabitant of inhabitants) {
       if (!this.actors.has(inhabitant.id)) {
         this.actors.set(inhabitant.id, this.createActor(inhabitant));
       }
     }
-    const isNewPhase = this.phase !== null && this.phase !== phase;
-    this.phase = phase;
+    const isNewRoutine = this.routine !== null && this.routine !== routine;
+    this.routine = routine;
+    this.hasElevator = hasElevator;
     for (const actor of this.actors.values()) {
-      const exploration = explorations.find(({ memberIds }) => memberIds.includes(actor.id));
+      const exploration = explorations.find(({ members }) =>
+        members.some(({ id }) => id === actor.id),
+      );
       if (exploration) {
         if (actor.tripUnit !== exploration.unitNumber) {
           this.sendOut(actor, exploration);
         }
       } else if (actor.tripUnit !== null) {
-        this.sendHome(actor);
-      } else if (isNewPhase && actor.kind === 'person' && actor.activity !== 'returning') {
+        const homecoming = homecomings.find(({ memberId }) => memberId === actor.id);
+        this.sendHome(actor, homecoming?.minutesLeft ?? 0);
+      } else if (isNewRoutine && actor.kind === 'person' && actor.activity !== 'returning') {
         actor.secondsLeft = Math.min(actor.secondsLeft, this.pick(PHASE_CHANGE_SECONDS));
       }
     }
@@ -207,27 +217,33 @@ export class BuildingLife {
     }
   }
 
-  private sendOut(actor: Actor, { unitNumber, memberIds }: Exploration): void {
+  private sendOut(actor: Actor, { unitNumber, members }: Exploration): void {
     actor.activity = 'going';
     actor.tripUnit = unitNumber;
-    actor.searchIndex = memberIds.indexOf(actor.id);
-    this.travel(actor, unitNumber, this.getSearchPoint(actor, unitNumber));
+    actor.searchIndex = members.findIndex(({ id }) => id === actor.id);
+    const { outMinutes } = members[actor.searchIndex]!;
+    this.travel(actor, unitNumber, this.getSearchPoint(actor, unitNumber), outMinutes);
     this.prepare(actor, 'rummage', SEARCH_SECONDS);
   }
 
-  private sendHome(actor: Actor): void {
+  private sendHome(actor: Actor, minutes: number): void {
     actor.activity = 'returning';
     actor.tripUnit = null;
-    this.travel(actor, actor.roomId, this.options.getSpots(actor.roomId).start);
+    this.travel(actor, actor.roomId, this.options.getSpots(actor.roomId).start, minutes);
     this.prepare(actor, 'idle', [1, 4]);
   }
 
-  private travel(actor: Actor, roomId: RoomId, point: Point): void {
-    const { map, tripRules } = this.options;
-    const from = actor.body.nextStop;
-    const route = planRoute(map, from, { point, room: this.getRoom(roomId) });
-    const speed = getRouteSeconds(from.point, route, actor.pace) / tripRules.targetSeconds;
-    actor.body.go(route, Math.min(tripRules.maxSpeed, Math.max(tripRules.minSpeed, speed)));
+  /** 게임 시간으로 minutes가 흐르는 동안 닿도록 걸음을 빨리 감는다. */
+  private travel(actor: Actor, roomId: RoomId, point: Point, minutes: number): void {
+    const { body } = actor;
+    const route = this.planRoute(actor, roomId, point);
+    const seconds = Math.max(minutes / this.options.travelMinutesPerSecond, 1);
+    body.go(route, Math.max(1, body.getSecondsTo(route) / seconds));
+  }
+
+  private planRoute({ body }: Actor, roomId: RoomId, point: Point): Leg[] {
+    const room = this.getRoom(roomId);
+    return planRoute(this.options.map, body.nextStop, { point, room }, this.hasElevator);
   }
 
   /** 같이 온 사람과 겹치지 않게 저마다 다른 자리부터 차례로 돌아가며 뒤진다. */
@@ -242,7 +258,7 @@ export class BuildingLife {
     const { search } = this.options.getSpots(unitNumber);
     // 인원이 자리보다 많지 않은 한 모두 같은 칸수만큼 옮겨 가므로 서로 겹치지 않는다.
     actor.searchIndex += search.length > 1 ? 1 : 0;
-    this.walkInRoom(actor, this.getSearchPoint(actor, unitNumber), this.options.tripRules.minSpeed);
+    this.walkInRoom(actor, this.getSearchPoint(actor, unitNumber), SEARCH_SPEED);
     this.prepare(actor, 'rummage', SEARCH_SECONDS);
   }
 
@@ -258,7 +274,7 @@ export class BuildingLife {
 
   /** 방에서 할 일을 새로 고른다. 걷기 말고는 같은 일을 잇달아 하지 않는다. */
   private startRoutine(actor: Actor): void {
-    const routines = ROUTINES[this.phase ?? 'morning'];
+    const routines = ROUTINES[this.routine ?? 'morning'];
     const { activities } = this.options.getSpots(actor.roomId);
     const choices = (Object.keys(routines) as HomeActivity[]).filter(
       (activity) =>
@@ -295,8 +311,7 @@ export class BuildingLife {
 
   private walkInRoom(actor: Actor, point: Point, speed = 1): void {
     const { body, tripUnit, roomId } = actor;
-    const room = this.getRoom(tripUnit ?? roomId);
-    body.go(planRoute(this.options.map, body.nextStop, { point, room }), speed);
+    body.go(this.planRoute(actor, tripUnit ?? roomId, point), speed);
   }
 
   /** 자리에 닿으면 할 동작과 이어 갈 시간을 정해 둔다. 이미 그 자리면 바로 시작한다. */

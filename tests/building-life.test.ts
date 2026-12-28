@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { APARTMENT_PLAN } from '../src/data/building-plan';
 import { getMotion, getPace } from '../src/data/motions';
-import { getTemporaryUnitDesign, TEMP_TRIP_RULES } from '../src/data/temporary-rules';
+import { getTemporaryUnitDesign, TEMP_TRAVEL_RULES } from '../src/data/temporary-rules';
 import { INTERIOR_IDS, UNIT_PLAN_IDS } from '../src/data/unit-designs';
 import { createBuilding } from '../src/systems/building';
-import { BuildingLife, type Inhabitant } from '../src/systems/building-life';
+import { BuildingLife, type Inhabitant, type LifeState } from '../src/systems/building-life';
 import { Character } from '../src/systems/character';
-import type { Exploration } from '../src/systems/exploration';
+import { getTravelMinutes, type Exploration, type Homecoming } from '../src/systems/exploration';
 import { planRoute, type Leg, type RoomId } from '../src/systems/routes';
 import { BUILDING_METRICS, createBuildingLayout, getSpaceRects } from '../src/ui/building/layout';
 import { getOccupantLook } from '../src/ui/building/looks';
@@ -27,12 +27,13 @@ const createRandom = (seed = 1) => {
   };
 };
 
-const route = (from: RoomId, to: RoomId): Leg[] => {
+const route = (from: RoomId, to: RoomId, hasElevator = false): Leg[] => {
   const start = map.rooms.get(from)!;
   return planRoute(
     map,
     { point: getSpots(from).start, at: { floor: start.floor, room: start } },
     { point: getSpots(to).start, room: map.rooms.get(to)! },
+    hasElevator,
   );
 };
 const kinds = (legs: Leg[]): string[] =>
@@ -40,18 +41,19 @@ const kinds = (legs: Leg[]): string[] =>
 
 const guard: Inhabitant = { id: 'guard', kind: 'person', look: 'guard', roomId: 'office' };
 const zombie: Inhabitant = { id: 'zombie-502', kind: 'zombie', look: 'zombie-1', roomId: 502 };
-const explore = (unitNumber: number, memberIds: string[]): Exploration => ({
-  unitNumber,
-  memberIds,
-  totalMinutes: 120,
-  remainingMinutes: 120,
-});
+const AT_HOME: LifeState = {
+  explorations: [],
+  homecomings: [],
+  routine: 'morning',
+  hasElevator: false,
+};
+const MINUTES_PER_SECOND = 2.5;
 const createLife = (seed?: number) =>
   new BuildingLife({
     map,
     getSpots,
     getPace,
-    tripRules: TEMP_TRIP_RULES,
+    travelMinutesPerSecond: MINUTES_PER_SECOND,
     random: createRandom(seed),
   });
 /** 조건이 될 때까지 흘려보내고 걸린 시간을 돌려준다. */
@@ -106,6 +108,12 @@ describe('건물 안의 길', () => {
     }
   });
 
+  it('엘리베이터가 되면 다른 층으로는 엘리베이터로 한 번에 간다', () => {
+    expect(kinds(route('office', 802, true))).toEqual(['elevator', 'passage']);
+    expect(kinds(route(504, 101, true))).toEqual(['passage', 'elevator', 'passage']);
+    expect(kinds(route(501, 504, true))).toEqual(['passage']);
+  });
+
   it('계단참에서 길을 바꾸면 그 자리에서 이어 간다', () => {
     const climbing = route('office', 302);
     const landing = climbing.find(({ at }) => at.isLanding)!;
@@ -113,6 +121,7 @@ describe('건물 안의 길', () => {
       map,
       { point: landing.to, at: landing.at },
       { point: getSpots('office').start, room: map.rooms.get('office')! },
+      false,
     );
     expect(kinds(back)).toEqual(['down']);
   });
@@ -146,7 +155,7 @@ describe('평소 생활', () => {
       look: getOccupantLook(101, 'resident'),
       roomId: 101,
     };
-    life.sync([guard, resident], [], 'morning');
+    life.sync([guard, resident], AT_HOME);
     const seen = new Set<string>();
     for (let i = 0; i < 60 * 600; i += 1) {
       life.update(FRAME, () => true);
@@ -165,17 +174,17 @@ describe('평소 생활', () => {
 
   it('밤이 되면 잠자리에 눕고 아침이 되면 일어난다', () => {
     const life = createLife();
-    life.sync([guard], [], 'morning');
-    life.sync([guard], [], 'night');
+    life.sync([guard], AT_HOME);
+    life.sync([guard], { ...AT_HOME, routine: 'night' });
     const { body } = life.find('guard')!;
     runUntil(life, () => body.motion === 'lie');
-    life.sync([guard], [], 'morning');
+    life.sync([guard], AT_HOME);
     runUntil(life, () => body.motion !== 'lie', 6);
   });
 
   it('좀비는 자기 호실 안에서만 서성인다', () => {
     const life = createLife();
-    life.sync([zombie], [], 'morning');
+    life.sync([zombie], AT_HOME);
     const { left, right } = map.rooms.get(502)!;
     const { body } = life.find('zombie-502')!;
     const xs = new Set<number>();
@@ -190,7 +199,7 @@ describe('평소 생활', () => {
 
   it('화면 밖에서는 모아서 갱신한다', () => {
     const life = createLife();
-    life.sync([guard], [], 'morning');
+    life.sync([guard], AT_HOME);
     const { body } = life.find('guard')!;
     let changes = 0;
     let last = '';
@@ -205,36 +214,81 @@ describe('평소 생활', () => {
 });
 
 describe('탐색하러 오가기', () => {
-  it('걸어가서 뒤지고, 끝나면 자기 방으로 돌아온다', () => {
-    const life = createLife();
-    life.sync([guard], [], 'morning');
-    life.sync([guard], [explore(804, ['guard'])], 'morning');
-    const { body } = life.find('guard')!;
-    expect(life.isTravelling(804)).toBe(true);
-    expect(runUntil(life, () => !life.isTravelling())).toBeLessThan(35);
-    expect(body.at.room?.id).toBe(804);
-    expect(body.motion).toBe('rummage');
+  const travel = (from: number, to: number, hasElevator: boolean): number =>
+    getTravelMinutes(TEMP_TRAVEL_RULES, from, to, hasElevator);
+  const send = (
+    unitNumber: number,
+    ids: string[],
+    minutes: number,
+  ): { explorations: Exploration[] } => ({
+    explorations: [
+      {
+        unitNumber,
+        members: ids.map((id) => ({ id, outMinutes: minutes, backMinutes: minutes })),
+        travelMinutesLeft: minutes,
+        totalMinutes: 120,
+        remainingMinutes: 120,
+      },
+    ],
+  });
+  const comeHome = (unitNumber: number, minutes: number): { homecomings: Homecoming[] } => ({
+    homecomings: [{ memberId: 'guard', unitNumber, totalMinutes: minutes, minutesLeft: minutes }],
+  });
 
-    life.sync([guard], [], 'morning');
-    expect(life.find('guard')!.activity).toBe('returning');
-    expect(life.isTravelling()).toBe(false);
-    runUntil(life, () => life.find('guard')!.activity !== 'returning');
-    expect(body.at.room?.id).toBe('office');
+  it.each([
+    { name: '엘리베이터', hasElevator: true },
+    { name: '계단', hasElevator: false },
+  ])('$name로 가서 뒤지고 돌아오는 걸음이 게임 시간과 맞는다', ({ hasElevator }) => {
+    const life = createLife();
+    const minutes = travel(1, 8, hasElevator);
+    const guardState = () => life.find('guard')!;
+    const state = { ...AT_HOME, hasElevator };
+    life.sync([guard], state);
+    life.sync([guard], { ...state, ...send(804, ['guard'], minutes) });
+    expect(guardState().activity).toBe('going');
+    const out = runUntil(life, () => guardState().activity === 'searching');
+    expect(Math.abs(out - minutes / MINUTES_PER_SECOND)).toBeLessThan(1.5);
+    expect(guardState().body.at.room?.id).toBe(804);
+    expect(guardState().body.motion).toBe('rummage');
+
+    life.sync([guard], { ...state, ...comeHome(804, minutes) });
+    expect(guardState().activity).toBe('returning');
+    const back = runUntil(life, () => guardState().activity !== 'returning');
+    expect(Math.abs(back - minutes / MINUTES_PER_SECOND)).toBeLessThan(1.5);
+    expect(guardState().body.at.room?.id).toBe('office');
+  });
+
+  it('엘리베이터를 타는 동안 지나는 층을 알려 준다', () => {
+    const life = createLife();
+    const state = { ...AT_HOME, hasElevator: true };
+    life.sync([guard], state);
+    expect(life.elevatorFloor).toBeNull();
+    life.sync([guard], { ...state, ...send(501, ['guard'], travel(1, 5, true)) });
+    const floors: number[] = [];
+    runUntil(life, () => {
+      const floor = life.elevatorFloor;
+      if (floor !== null && floors.at(-1) !== floor) {
+        floors.push(floor);
+      }
+      return life.find('guard')!.activity === 'searching';
+    });
+    expect(floors).toEqual([1, 2, 3, 4, 5]);
+    expect(life.elevatorFloor).toBeNull();
   });
 
   it('돌아오던 사람을 다시 보내면 관리실에 들르지 않고 바로 간다', () => {
     const life = createLife();
-    life.sync([guard], [], 'morning');
-    life.sync([guard], [explore(601, ['guard'])], 'morning');
-    runUntil(life, () => !life.isTravelling());
-    life.sync([guard], [], 'morning');
+    life.sync([guard], AT_HOME);
+    life.sync([guard], { ...AT_HOME, ...send(601, ['guard'], 48) });
+    runUntil(life, () => life.find('guard')!.activity === 'searching');
+    life.sync([guard], { ...AT_HOME, ...comeHome(601, 48) });
     const { body } = life.find('guard')!;
     runUntil(life, () => body.at.isLanding === true);
     const floors = new Set<number>();
-    life.sync([guard], [explore(602, ['guard'])], 'morning');
+    life.sync([guard], { ...AT_HOME, ...send(602, ['guard'], 16) });
     runUntil(life, () => {
       floors.add(body.at.floor);
-      return !life.isTravelling();
+      return life.find('guard')!.activity === 'searching';
     });
     expect(body.at.room?.id).toBe(602);
     expect(Math.min(...floors)).toBeGreaterThanOrEqual(5);
@@ -248,25 +302,17 @@ describe('탐색하러 오가기', () => {
       roomId: number,
     }));
     const people = [guard, ...team];
+    const ids = people.map(({ id }) => id);
     const life = createLife();
-    life.sync(people, [], 'morning');
-    life.sync(
-      people,
-      [
-        explore(
-          302,
-          people.map(({ id }) => id),
-        ),
-      ],
-      'morning',
-    );
-    runUntil(life, () => !life.isTravelling());
-    const searching = [...life.characters].filter(({ body }) => body.at.room?.id === 302);
-    expect(searching).toHaveLength(4);
+    life.sync(people, AT_HOME);
+    life.sync(people, { ...AT_HOME, ...send(302, ids, 40) });
+    const everyone = () => [...life.characters];
+    runUntil(life, () => everyone().every(({ activity }) => activity === 'searching'));
+    expect(new Set(everyone().map(({ body }) => Math.round(body.x))).size).toBe(4);
     for (let i = 0; i < 1200; i += 1) {
       life.update(FRAME, () => true);
     }
-    expect([...life.characters].every(({ body }) => body.at.room?.id === 302)).toBe(true);
+    expect(everyone().every(({ body }) => body.at.room?.id === 302)).toBe(true);
   });
 });
 

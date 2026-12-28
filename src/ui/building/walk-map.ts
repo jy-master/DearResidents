@@ -26,6 +26,8 @@ const SEARCH_Y = 96;
 /** 계단 칸 안의 좌표. 앞 계단은 오른쪽 위로, 뒤 계단은 계단참에서 왼쪽 위로 오른다. */
 export const STAIR_POINTS = {
   door: { x: 17, y: DOOR_Y },
+  /** 계단 칸 바로 오른쪽 엘리베이터 칸의 문 앞. */
+  elevator: { x: BUILDING_METRICS.stairsWidth + 21, y: 90 },
   up: { x: 40, y: 104 },
   /** 뒤 계단이 이 층에 닿는 곳. */
   down: { x: 38, y: 110 },
@@ -129,10 +131,11 @@ export function createWalkMap(layout: BuildingLayout): WalkMap {
         : null,
     });
   }
-  const { door, up, down, landing } = STAIR_POINTS;
+  const { door, elevator, up, down, landing } = STAIR_POINTS;
   const stairs = layout.stairs.map((rect): StairFloor => ({
     walkY: rect.y + DEPTH_LINES.walk,
     door: shift(rect, door),
+    elevator: shift(rect, elevator),
     up: shift(rect, up),
     down: shift(rect, down),
     landing: {

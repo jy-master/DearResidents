@@ -1,6 +1,5 @@
 import type { UnitContent, UnitPosition } from '../systems/building';
-import type { TripRules } from '../systems/building-life';
-import type { ExplorationRules } from '../systems/exploration';
+import type { ExplorationRules, TravelRules } from '../systems/exploration';
 import type { Resident } from '../systems/residents';
 import { INTERIOR_IDS, UNIT_PLAN_IDS, type UnitDesign } from './unit-designs';
 
@@ -18,14 +17,21 @@ export const TEMP_EXPLORATION_RULES: ExplorationRules = {
   soloMinutes: 2 * 60,
 };
 
-/** 임시: 탐색이 진행되는 동안 실제 1초에 흐르는 게임 속 시간(분). */
+/** 임시: 호실을 뒤지는 동안 실제 1초에 흐르는 게임 속 시간(분). */
 export const TEMP_MINUTES_PER_SECOND = 20;
 
 /**
- * 임시: 탐색하러 오가는 데는 게임 시간이 들지 않는다. 가는 동안 시계가 멈추고, 모두 도착하면
- * 위의 탐색 시간이 흐른다. 화면에서는 먼 길일수록 빨리 걸어 12초쯤에 닿되 4배를 넘지 않는다.
+ * 임시: 오가는 동안에도 게임 시간이 흐른다(오너 결정). 수치는 임시다. 엘리베이터로는 8층까지 15분,
+ * 계단으로는 64분이 걸린다.
  */
-export const TEMP_TRIP_RULES: TripRules = { targetSeconds: 12, minSpeed: 1.5, maxSpeed: 4 };
+export const TEMP_TRAVEL_RULES: TravelRules = {
+  baseMinutes: 8,
+  stairsMinutesPerFloor: 8,
+  elevatorMinutesPerFloor: 1,
+};
+
+/** 임시: 오가는 사람이 있는 동안 실제 1초에 흐르는 게임 속 시간(분). 걷는 모습이 보이게 천천히 흐른다. */
+export const TEMP_TRAVEL_MINUTES_PER_SECOND = 2.5;
 
 /** 임시: 처음에는 보안요원 혼자다. */
 export const TEMP_STARTING_RESIDENTS: readonly Resident[] = [

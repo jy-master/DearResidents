@@ -3,6 +3,7 @@ import { APARTMENT_PLAN } from '../src/data/building-plan';
 import { getBuildingPlan, STARTING_RESIDENCE_ID } from '../src/data/residences';
 import { getTemporaryUnitDesign } from '../src/data/temporary-rules';
 import { createBuilding, type UnitContent } from '../src/systems/building';
+import type { TravelRules } from '../src/systems/exploration';
 import { GameSession } from '../src/systems/game-session';
 
 const guard = { id: 'guard', name: '보안요원', homeUnit: null };
@@ -11,9 +12,30 @@ const partner = { id: 'partner', name: '동료', homeUnit: null };
 interface TestOptions {
   content?: UnitContent;
   morningMinutes?: number;
+  /** 없으면 오가는 시간이 들지 않는다. */
+  travelRules?: TravelRules;
+  startDay?: 0 | 1;
+  exploredUnits?: number[];
 }
 
-const createSession = ({ content = 'zombie', morningMinutes = 300 }: TestOptions = {}) =>
+const NO_TRAVEL: TravelRules = {
+  baseMinutes: 0,
+  stairsMinutesPerFloor: 0,
+  elevatorMinutesPerFloor: 0,
+};
+const TRAVEL: TravelRules = {
+  baseMinutes: 5,
+  stairsMinutesPerFloor: 10,
+  elevatorMinutesPerFloor: 1,
+};
+
+const createSession = ({
+  content = 'zombie',
+  morningMinutes = 300,
+  travelRules = NO_TRAVEL,
+  startDay,
+  exploredUnits,
+}: TestOptions = {}) =>
   new GameSession({
     plan: APARTMENT_PLAN,
     getUnitDesign: getTemporaryUnitDesign,
@@ -25,6 +47,9 @@ const createSession = ({ content = 'zombie', morningMinutes = 300 }: TestOptions
       homeUnit: number,
     }),
     explorationRules: { morningMinutes, soloMinutes: 120 },
+    travelRules,
+    startDay,
+    exploredUnits,
     utilityCutoffDays: { electricity: 2, water: 3, elevator: 2 },
   });
 
@@ -184,6 +209,75 @@ describe('호실 탐색', () => {
 
   it('없는 호실은 오류다', () => {
     expect(() => createSession().startExploration(103, ['guard'])).toThrow();
+  });
+});
+
+describe('오가는 시간', () => {
+  it('도착한 뒤에 뒤지기 시작하고, 돌아올 때까지 시간이 흐른다', () => {
+    const session = createSession({ travelRules: TRAVEL });
+    expect(session.getTravelMinutes(502, ['guard'])).toBe(9);
+    session.startExploration(502, ['guard']);
+    expect(session.isTravelling).toBe(true);
+    session.advanceMinutes(9);
+    expect(session.isTravelling).toBe(false);
+    expect(session.advanceMinutes(119)).toEqual([]);
+    expect(session.advanceMinutes(1)).toEqual([502]);
+    expect(session.homecomings).toHaveLength(1);
+    expect(session.advancePhase()).toBe(false);
+    session.advanceMinutes(1000);
+    expect(session.homecomings).toHaveLength(0);
+    expect(session.remainingMinutes).toBe(300 - 9 - 120 - 9);
+    expect(session.advancePhase()).toBe(true);
+  });
+
+  it('엘리베이터가 멈추면 먼 층일수록 훨씬 오래 걸린다', () => {
+    const session = createSession({ travelRules: TRAVEL });
+    const getMinutes = () =>
+      [102, 201, 801].map((unit) => session.getTravelMinutes(unit, ['guard']));
+    expect(getMinutes()).toEqual([5, 6, 12]);
+    session.advancePhase();
+    session.advancePhase();
+    expect(session.utilities.elevator).toBe(false);
+    expect(getMinutes()).toEqual([5, 15, 75]);
+  });
+
+  it('돌아오는 시간까지 아침 안에 들어야 보낸다', () => {
+    const trip = 9 + 120 + 9;
+    const session = createSession({ travelRules: TRAVEL, morningMinutes: trip - 1 });
+    expect(session.startExploration(502, ['guard'])).toBe('not-enough-time');
+    const enough = createSession({ travelRules: TRAVEL, morningMinutes: trip });
+    expect(enough.startExploration(502, ['guard'])).toBeNull();
+  });
+
+  it('돌아오는 사람은 지금 있는 층에서 바로 다시 보낼 수 있다', () => {
+    const session = createSession({ travelRules: TRAVEL });
+    session.startExploration(801, ['guard']);
+    session.advanceMinutes(12 + 120);
+    expect(session.isBusy('guard')).toBe(false);
+    expect(session.getTravelMinutes(802, ['guard'])).toBe(5);
+    expect(session.startExploration(802, ['guard'])).toBeNull();
+    expect(session.homecomings).toHaveLength(0);
+  });
+});
+
+describe('0일차 밤', () => {
+  it('밤이지만 탐색할 수 있고, 넘기면 1일차 아침이다', () => {
+    const session = createSession({ startDay: 0 });
+    expect([session.day, session.phase, session.isExplorationTime]).toEqual([0, 'night', true]);
+    expect(session.startExploration(101, ['guard'])).toBeNull();
+    session.advanceMinutes(120);
+    session.advancePhase();
+    expect([session.day, session.phase]).toEqual([1, 'morning']);
+    expect(session.remainingMinutes).toBe(300);
+    session.advancePhase();
+    expect(session.isExplorationTime).toBe(false);
+  });
+
+  it('확인한 호실을 정해 시작하면 그 집의 입주민도 함께한다', () => {
+    const session = createSession({ content: 'resident', exploredUnits: [101] });
+    expect(session.getUnitView(101)).toEqual({ status: 'explored', content: 'resident' });
+    expect(session.residents.at(-1)?.homeUnit).toBe(101);
+    expect(session.remainingMinutes).toBe(300);
   });
 });
 
